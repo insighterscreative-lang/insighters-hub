@@ -24,7 +24,8 @@ const SIGNATURES = {
   OpenProcess: ['kernel32', 'intptr_t __stdcall OpenProcess(uint32_t access, bool inherit, uint32_t pid)'],
   QueryFullProcessImageNameW: ['kernel32', 'bool __stdcall QueryFullProcessImageNameW(intptr_t proc, uint32_t flags, void *buf, _Inout_ uint32_t *size)'],
   CloseHandle: ['kernel32', 'bool __stdcall CloseHandle(intptr_t handle)'],
-  DwmGetWindowAttribute: ['dwmapi', 'int32_t __stdcall DwmGetWindowAttribute(intptr_t hwnd, uint32_t attr, _Out_ RECT *rect, uint32_t size)']
+  DwmGetWindowAttribute: ['dwmapi', 'int32_t __stdcall DwmGetWindowAttribute(intptr_t hwnd, uint32_t attr, _Out_ RECT *rect, uint32_t size)'],
+  DwmSetWindowAttribute: ['dwmapi', 'int32_t __stdcall DwmSetWindowAttribute(intptr_t hwnd, uint32_t attr, _In_ int32_t *value, uint32_t size)']
 };
 
 const GWL_EXSTYLE = -20;
@@ -38,6 +39,8 @@ const SWP_SHOWWINDOW = 0x0040;
 const SWP_NOOWNERZORDER = 0x0200;
 const WM_CLOSE = 0x0010;
 const DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+const DWMWA_TRANSITIONS_FORCEDISABLED = 3;
+const PARK = -32000;
 
 let api = null;
 
@@ -164,7 +167,13 @@ async function open(url, titleMatch, rect) {
 }
 
 // Pega la ventana al Hub: queda encima del Hub, se minimiza con él y no aparece en la barra de tareas.
+function disableTransitions(hwnd) {
+  if (!loadApi() || !hwnd) return;
+  try { api.DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, [1], 4); } catch (_) {}
+}
+
 function adopt(hwnd, ownerHwnd) {
+  disableTransitions(hwnd);
   api.ShowWindow(hwnd, SW_HIDE);
   const ex = toNumber(api.GetWindowLongPtrW(hwnd, GWL_EXSTYLE));
   api.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex & ~WS_EX_APPWINDOW);
@@ -217,7 +226,7 @@ function applyRegion(state) {
 
 // Chrome quita el recorte cuando reacomoda su ventana; si pasa, se vuelve a aplicar.
 function ensureRegion(state) {
-  if (!api || !state.clip || !isAlive(state.hwnd) || !api.IsWindowVisible(state.hwnd)) return;
+  if (!api || state.parked || !state.clip || !isAlive(state.hwnd) || !api.IsWindowVisible(state.hwnd)) return;
   const probe = api.CreateRectRgn(0, 0, 0, 0);
   const kind = api.GetWindowRgn(state.hwnd, probe);
   api.DeleteObject(probe);
@@ -225,14 +234,18 @@ function ensureRegion(state) {
 }
 
 function show(state, rect, captionPx, focus) {
+  state.parked = false;
   if (!place(state, rect, captionPx, true)) return false;
-  api.ShowWindow(state.hwnd, SW_SHOWNOACTIVATE);
+  if (!api.IsWindowVisible(state.hwnd)) api.ShowWindow(state.hwnd, SW_SHOWNOACTIVATE);
   if (focus) api.SetForegroundWindow(state.hwnd);
   return true;
 }
 
+// Se corre fuera de la vista en vez de ocultarse: es instantáneo y Windows no lo anima.
 function hide(state) {
-  if (isAlive(state.hwnd)) api.ShowWindow(state.hwnd, SW_HIDE);
+  if (!isAlive(state.hwnd)) return;
+  state.parked = true;
+  api.SetWindowPos(state.hwnd, 0, PARK, PARK, 0, 0, 0x0001 | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
 }
 
 function close(state) {
@@ -251,4 +264,4 @@ function setOwner(hwnd, ownerHwnd) {
   return true;
 }
 
-module.exports = { isSupported, findChrome, open, adopt, show, hide, close, place, isAlive, ensureRegion, setOwner, placeBelow };
+module.exports = { isSupported, findChrome, open, adopt, show, hide, close, place, isAlive, ensureRegion, setOwner, placeBelow, disableTransitions };

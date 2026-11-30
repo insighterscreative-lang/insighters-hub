@@ -103,8 +103,12 @@ function windowHandle(win) {
   return b.length >= 8 ? Number(b.readBigUInt64LE(0)) : b.readUInt32LE(0);
 }
 
+// La franja se vuelve invisible al instante en vez de ocultarse con animación.
 function hideExtHeader() {
-  if (extHeader && !extHeader.isDestroyed() && extHeader.isVisible()) extHeader.hide();
+  if (!extHeader || extHeader.isDestroyed() || !extHeader.isVisible()) return;
+  extHeader.setOpacity(0);
+  extHeader.setIgnoreMouseEvents(true);
+  extHeader.setBounds({ x: -32000, y: -32000, width: 200, height: PANEL_HEADER_HEIGHT });
 }
 
 // Franja con las pestañas y botones del panel, encima de la barra de título de Chrome.
@@ -123,6 +127,8 @@ function syncExtHeader() {
     extHeaderOwner = panel.state.hwnd;
   }
   if (!extHeader.isVisible()) extHeader.showInactive();
+  if (extHeader.getOpacity() < 1) extHeader.setOpacity(1);
+  extHeader.setIgnoreMouseEvents(false);
   keepHeaderOnTop(panel);
 }
 
@@ -156,6 +162,7 @@ function createExtHeader() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
   extHeader.setMenuBarVisibility(false);
+  chromeWindow.disableTransitions(windowHandle(extHeader));
   extHeader.loadFile(path.join(__dirname, 'header.html'));
   extHeader.webContents.on('did-finish-load', () => extHeader.webContents.send('header-state', headerState));
 }
