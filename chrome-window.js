@@ -19,6 +19,8 @@ const SIGNATURES = {
   PostMessageW: ['user32', 'bool __stdcall PostMessageW(intptr_t hwnd, uint32_t msg, uintptr_t wp, intptr_t lp)'],
   SetForegroundWindow: ['user32', 'bool __stdcall SetForegroundWindow(intptr_t hwnd)'],
   CreateRectRgn: ['gdi32', 'intptr_t __stdcall CreateRectRgn(int left, int top, int right, int bottom)'],
+  DeleteObject: ['gdi32', 'bool __stdcall DeleteObject(intptr_t obj)'],
+  GetWindowRgn: ['user32', 'int __stdcall GetWindowRgn(intptr_t hwnd, intptr_t rgn)'],
   OpenProcess: ['kernel32', 'intptr_t __stdcall OpenProcess(uint32_t access, bool inherit, uint32_t pid)'],
   QueryFullProcessImageNameW: ['kernel32', 'bool __stdcall QueryFullProcessImageNameW(intptr_t proc, uint32_t flags, void *buf, _Inout_ uint32_t *size)'],
   CloseHandle: ['kernel32', 'bool __stdcall CloseHandle(intptr_t handle)'],
@@ -197,13 +199,29 @@ function place(state, rect, captionPx, show) {
     state.insets = measureInsets(hwnd);
     return place(state, rect, captionPx, show);
   }
-  const key = [w, h, captionPx, ins.l, ins.t].join(',');
-  if (state.regionKey !== key) {
-    const rgn = api.CreateRectRgn(ins.l, ins.t + captionPx, ins.l + Math.round(rect.width), ins.t + captionPx + Math.round(rect.height));
-    api.SetWindowRgn(hwnd, rgn, true);
-    state.regionKey = key;
-  }
+  state.clip = [ins.l, ins.t + captionPx, ins.l + Math.round(rect.width), ins.t + captionPx + Math.round(rect.height)];
+  applyRegion(state);
+  clearTimeout(state.recheck1); clearTimeout(state.recheck2); clearTimeout(state.recheck3);
+  state.recheck1 = setTimeout(() => ensureRegion(state), 40);
+  state.recheck2 = setTimeout(() => ensureRegion(state), 200);
+  state.recheck3 = setTimeout(() => ensureRegion(state), 700);
   return true;
+}
+
+function applyRegion(state) {
+  if (!state.clip || !isAlive(state.hwnd)) return;
+  const [l, t, r, b] = state.clip;
+  const rgn = api.CreateRectRgn(l, t, r, b);
+  if (!api.SetWindowRgn(state.hwnd, rgn, true)) api.DeleteObject(rgn);
+}
+
+// Chrome quita el recorte cuando reacomoda su ventana; si pasa, se vuelve a aplicar.
+function ensureRegion(state) {
+  if (!api || !state.clip || !isAlive(state.hwnd) || !api.IsWindowVisible(state.hwnd)) return;
+  const probe = api.CreateRectRgn(0, 0, 0, 0);
+  const kind = api.GetWindowRgn(state.hwnd, probe);
+  api.DeleteObject(probe);
+  if (kind === 0) applyRegion(state);
 }
 
 function show(state, rect, captionPx, focus) {
@@ -221,4 +239,4 @@ function close(state) {
   if (isAlive(state.hwnd)) api.PostMessageW(state.hwnd, WM_CLOSE, 0, 0);
 }
 
-module.exports = { isSupported, findChrome, open, adopt, show, hide, close, place, isAlive };
+module.exports = { isSupported, findChrome, open, adopt, show, hide, close, place, isAlive, ensureRegion };

@@ -193,7 +193,8 @@ function createChromePanel({ id, url, title }) {
 function watchChromePanels() {
   for (const panel of [...panels.values()]) {
     if (panel.kind !== 'chrome' || panel.pending) continue;
-    if (!chromeWindow.isAlive(panel.state.hwnd)) closePanel(panel.id);
+    if (!chromeWindow.isAlive(panel.state.hwnd)) { closePanel(panel.id); continue; }
+    if (panel.visible) chromeWindow.ensureRegion(panel.state);
   }
 }
 
@@ -334,7 +335,7 @@ function createMainWindow() {
   mainWindow.on('maximize', syncPanels);
   mainWindow.on('unmaximize', syncPanels);
   mainWindow.on('restore', syncPanels);
-  const chromeWatch = setInterval(watchChromePanels, 1000);
+  const chromeWatch = setInterval(watchChromePanels, 250);
 
   mainWindow.on('closed', () => {
     if (panelResizer && !panelResizer.webContents.isDestroyed()) { try { panelResizer.webContents.close(); } catch (_) {} }
