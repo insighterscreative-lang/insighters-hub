@@ -1,0 +1,367 @@
+const { app, BrowserWindow, WebContentsView, ipcMain, session, shell, dialog } = require('electron');
+const path = require('path');
+const fs = require('fs');
+
+let autoUpdater = null;
+try { ({ autoUpdater } = require('electron-updater')); } catch (_) {}
+
+let mainWindow;
+const panels = new Map();
+let activePanelId = null;
+
+const DEFAULT_PANEL_WIDTH = 460;
+const MIN_PANEL_WIDTH = 360;
+const MAX_PANEL_WIDTH = 720;
+const PANEL_HEADER_HEIGHT = 44;
+const PANEL_MIN_HEIGHT = 120;
+let panelOffset = 0;
+let resizingExternalPanel = false;
+let panelResizer = null;
+let updateReady = false;
+
+const EXTERNAL_PARTITION = 'persist:insighters-external';
+
+function errorLogPath() {
+  return path.join(app.getPath('userData'), 'insighters-error.log');
+}
+
+function realChromeUserAgent() {
+  return app.userAgentFallback.replace(/\s(?:Electron|insighters-hub-desktop|Insighters Hub)\/\S+/gi, '');
+}
+
+function contentSize() {
+  if (!mainWindow || mainWindow.isDestroyed()) return { width: 0, height: 0 };
+  const [width, height] = mainWindow.getContentSize();
+  return { width, height };
+}
+
+function sendToHub(channel, payload) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send(channel, payload);
+}
+
+function sendPanelState() {
+  const selected = activePanelId ? panels.get(activePanelId) : null;
+  const tabs = [...panels.values()].map(p => ({
+    id: p.id, title: p.title, width: p.width, active: p.id === activePanelId
+  }));
+  sendToHub('external-panel-state', {
+    open: !!selected && !!selected.visible,
+    activeId: selected && selected.visible ? activePanelId : null,
+    selectedId: activePanelId,
+    width: selected ? selected.width : DEFAULT_PANEL_WIDTH,
+    tabs
+  });
+}
+
+function setPanelBounds(panel) {
+  if (!mainWindow || mainWindow.isDestroyed() || !panel || !panel.view || panel.view.webContents.isDestroyed()) return;
+  const { width: cw, height: ch } = contentSize();
+  if (cw < 1 || ch < 1 || panel.visible === false) return;
+
+  const x = Math.max(0, Math.min(panelOffset, Math.max(0, cw - MIN_PANEL_WIDTH)));
+  const available = Math.max(MIN_PANEL_WIDTH, cw - x);
+  const width = Math.max(MIN_PANEL_WIDTH, Math.min(panel.width || DEFAULT_PANEL_WIDTH, MAX_PANEL_WIDTH, available));
+  const height = Math.max(PANEL_MIN_HEIGHT, ch - PANEL_HEADER_HEIGHT);
+
+  panel.view.setBounds({ x: Math.round(x), y: PANEL_HEADER_HEIGHT, width: Math.round(width), height: Math.round(height) });
+  if (panel === panels.get(activePanelId)) syncPanelResizer();
+}
+
+function hideResizer() {
+  try { if (panelResizer) panelResizer.setBounds({ x: 0, y: 0, width: 1, height: 1 }); } catch (_) {}
+}
+
+function syncPanelResizer() {
+  if (!mainWindow || mainWindow.isDestroyed() || !panelResizer || panelResizer.webContents.isDestroyed()) return;
+  const panel = activePanelId ? panels.get(activePanelId) : null;
+  if (!panel || !panel.visible) { hideResizer(); return; }
+  const { width: cw, height: ch } = contentSize();
+  const hitWidth = 10;
+  const x = Math.max(0, Math.min(cw - hitWidth, panelOffset + panel.width - Math.round(hitWidth / 2)));
+  try { panelResizer.setBounds({ x: Math.round(x), y: 0, width: hitWidth, height: Math.max(1, ch) }); } catch (_) {}
+}
+
+function applyPanelWidth(value) {
+  const width = Math.max(MIN_PANEL_WIDTH, Math.min(MAX_PANEL_WIDTH, Math.round(Number(value) || DEFAULT_PANEL_WIDTH)));
+  for (const panel of panels.values()) panel.width = width;
+  for (const panel of panels.values()) if (panel.visible) setPanelBounds(panel);
+  if (!resizingExternalPanel) syncPanelResizer();
+  return width;
+}
+
+function activatePanel(id) {
+  if (!panels.has(id) || !mainWindow || mainWindow.isDestroyed()) return false;
+  activePanelId = id;
+  for (const p of panels.values()) {
+    p.visible = false;
+    try { mainWindow.contentView.removeChildView(p.view); } catch (_) {}
+  }
+  const panel = panels.get(id);
+  panel.visible = true;
+  try {
+    mainWindow.contentView.addChildView(panel.view);
+    if (panelResizer && !panelResizer.webContents.isDestroyed()) mainWindow.contentView.addChildView(panelResizer);
+  } catch (_) {}
+  setPanelBounds(panel);
+  sendPanelState();
+  if (!panel.view.webContents.isDestroyed()) panel.view.webContents.focus();
+  return true;
+}
+
+function createPanel({ id, url, title }) {
+  const existing = panels.get(id);
+  if (existing && existing.view && !existing.view.webContents.isDestroyed()) {
+    if (existing.url !== url) {
+      existing.url = url;
+      existing.title = title || id;
+      existing.view.webContents.loadURL(url).catch(() => {});
+    }
+    activatePanel(id);
+    return existing;
+  }
+
+  const view = new WebContentsView({
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, partition: EXTERNAL_PARTITION }
+  });
+  view.webContents.setUserAgent(realChromeUserAgent());
+  view.webContents.setWindowOpenHandler(() => ({
+    action: 'allow',
+    overrideBrowserWindowOptions: {
+      autoHideMenuBar: true,
+      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, partition: EXTERNAL_PARTITION }
+    }
+  }));
+
+  const panel = { id, url, title: title || id, view, width: DEFAULT_PANEL_WIDTH, visible: false };
+  const current = activePanelId ? panels.get(activePanelId) : null;
+  if (current) panel.width = current.width;
+  panels.set(id, panel);
+
+  view.webContents.on('did-finish-load', () => {
+    setImmediate(() => {
+      if (panels.get(id) !== panel || panel.view.webContents.isDestroyed()) return;
+      if (activePanelId === id) setPanelBounds(panel);
+      sendPanelState();
+    });
+  });
+  view.webContents.on('destroyed', () => {
+    if (panels.get(id) !== panel) return;
+    panels.delete(id);
+    if (activePanelId === id) {
+      activePanelId = panels.size ? [...panels.keys()][0] : null;
+      if (activePanelId) activatePanel(activePanelId);
+    }
+    sendPanelState();
+  });
+
+  view.webContents.loadURL(url).catch(() => {});
+  activatePanel(id);
+  return panel;
+}
+
+function hidePanel(id) {
+  const panel = panels.get(id);
+  if (!panel || !mainWindow || mainWindow.isDestroyed()) return false;
+  panel.visible = false;
+  try { mainWindow.contentView.removeChildView(panel.view); } catch (_) {}
+  hideResizer();
+  return true;
+}
+
+function closePanel(id) {
+  const panel = panels.get(id);
+  if (!panel) return;
+  try { mainWindow.contentView.removeChildView(panel.view); } catch (_) {}
+  panel.visible = false;
+  panels.delete(id);
+  if (panel.view && !panel.view.webContents.isDestroyed()) {
+    try { panel.view.webContents.close(); } catch (_) {}
+  }
+  if (activePanelId === id) {
+    activePanelId = panels.size ? [...panels.keys()][0] : null;
+    if (activePanelId) activatePanel(activePanelId);
+    else hideResizer();
+  }
+  sendPanelState();
+}
+
+function loadHub() {
+  mainWindow.loadFile(path.join(__dirname, 'index.html'));
+}
+
+const RESIZER_HTML = 'data:text/html,' + encodeURIComponent(`<html><head><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;cursor:col-resize}body:after{content:"";position:absolute;left:4px;top:0;bottom:0;width:1px;background:transparent;transition:background .12s}body:hover:after{background:rgba(155,125,220,.55)}</style></head><body><script>
+const api=window.electronAPI;let down=false,lastX=0;
+document.body.addEventListener('pointerdown',e=>{down=true;lastX=e.clientX;document.body.setPointerCapture&&document.body.setPointerCapture(e.pointerId);api.startExternalPanelResize();e.preventDefault()});
+document.body.addEventListener('pointermove',e=>{if(!down)return;const dx=e.clientX-lastX;lastX=e.clientX;if(dx)api.resizeExternalPanelBy(dx)});
+const end=e=>{if(!down)return;down=false;try{document.body.releasePointerCapture(e.pointerId)}catch(_){}api.endExternalPanelResize()};
+document.body.addEventListener('pointerup',end);document.body.addEventListener('pointercancel',end);
+</script></body></html>`);
+
+function createMainWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 1100,
+    minHeight: 700,
+    backgroundColor: '#0a0c0f',
+    title: 'Insighters Hub',
+    icon: path.join(__dirname, 'assets', 'insighters.ico'),
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  });
+  mainWindow.setMenuBarVisibility(false);
+
+  panelResizer = new WebContentsView({
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+  });
+  panelResizer.setBackgroundColor('#00000000');
+  panelResizer.webContents.loadURL(RESIZER_HTML);
+  mainWindow.contentView.addChildView(panelResizer);
+  hideResizer();
+  loadHub();
+
+  mainWindow.webContents.on('did-finish-load', () => {
+    if (updateReady) sendToHub('update-ready', true);
+  });
+
+  const syncPanels = () => { for (const panel of panels.values()) setPanelBounds(panel); };
+  mainWindow.on('resize', syncPanels);
+  mainWindow.on('maximize', syncPanels);
+  mainWindow.on('unmaximize', syncPanels);
+
+  mainWindow.on('closed', () => {
+    if (panelResizer && !panelResizer.webContents.isDestroyed()) { try { panelResizer.webContents.close(); } catch (_) {} }
+    panelResizer = null;
+    for (const panel of panels.values()) { try { panel.view.webContents.close(); } catch (_) {} }
+    panels.clear();
+    activePanelId = null;
+    mainWindow = null;
+  });
+}
+
+ipcMain.handle('set-external-panel-offset', (_event, offset) => {
+  panelOffset = Number.isFinite(offset) ? Math.max(0, Math.round(offset)) : 0;
+  for (const panel of panels.values()) setPanelBounds(panel);
+  syncPanelResizer();
+  return { ok: true, offset: panelOffset };
+});
+
+ipcMain.handle('set-external-panel-width', (_event, width) => ({ ok: true, width: applyPanelWidth(width) }));
+
+ipcMain.handle('start-external-panel-resize', () => {
+  if (!activePanelId || !panels.has(activePanelId)) return { ok: false };
+  resizingExternalPanel = true;
+  return { ok: true, width: panels.get(activePanelId).width };
+});
+
+ipcMain.handle('resize-external-panel-by', (_event, delta) => {
+  if (!resizingExternalPanel || !activePanelId || !panels.has(activePanelId)) return { ok: false };
+  const current = panels.get(activePanelId).width;
+  return { ok: true, width: applyPanelWidth(current + Number(delta || 0)) };
+});
+
+ipcMain.handle('end-external-panel-resize', () => {
+  resizingExternalPanel = false;
+  syncPanelResizer();
+  sendPanelState();
+  return { ok: true };
+});
+
+ipcMain.handle('open-external-panel', (_event, payload) => {
+  if (!mainWindow || !payload || !/^https:\/\//i.test(String(payload.url || ''))) return { ok: false };
+  const panel = createPanel(payload);
+  return { ok: true, id: payload.id, width: panel.width };
+});
+
+ipcMain.handle('close-external-panel', (_event, id) => { closePanel(id); return { ok: true }; });
+ipcMain.handle('hide-external-panel', (_event, id) => ({ ok: hidePanel(id) }));
+ipcMain.handle('focus-external-panel', (_event, id) => ({ ok: activatePanel(id) }));
+
+ipcMain.handle('reload-external-panel', (_event, id) => {
+  const panel = panels.get(id);
+  if (!panel || panel.view.webContents.isDestroyed()) return { ok: false };
+  panel.view.webContents.reload();
+  return { ok: true };
+});
+
+ipcMain.handle('open-external-url', (_event, id) => {
+  const panel = panels.get(id);
+  if (!panel || panel.view.webContents.isDestroyed()) return { ok: false };
+  const url = panel.view.webContents.getURL() || panel.url;
+  if (/^https?:\/\//i.test(url)) shell.openExternal(url).catch(() => {});
+  return { ok: true };
+});
+
+ipcMain.handle('open-in-browser', (_event, url) => {
+  const target = String(url || '');
+  if (!/^https?:\/\//i.test(target)) return { ok: false };
+  shell.openExternal(target).catch(() => {});
+  return { ok: true };
+});
+
+ipcMain.handle('reload-hub', () => {
+  if (!mainWindow) return { ok: false };
+  loadHub();
+  return { ok: true };
+});
+
+ipcMain.handle('app-version', () => app.getVersion());
+
+ipcMain.handle('install-update', () => {
+  if (!autoUpdater || !updateReady) return { ok: false };
+  setImmediate(() => autoUpdater.quitAndInstall());
+  return { ok: true };
+});
+
+function setupAutoUpdates() {
+  if (!autoUpdater || !app.isPackaged) return;
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on('update-downloaded', () => { updateReady = true; sendToHub('update-ready', true); });
+  autoUpdater.on('error', (error) => {
+    try { fs.appendFileSync(errorLogPath(), new Date().toISOString() + '\nUpdate: ' + String(error && error.message || error) + '\n\n'); } catch (_) {}
+  });
+  const check = () => autoUpdater.checkForUpdates().catch(() => {});
+  check();
+  setInterval(check, 4 * 60 * 60 * 1000);
+}
+
+process.on('uncaughtException', (error) => {
+  try { fs.appendFileSync(errorLogPath(), new Date().toISOString() + '\n' + (error && error.stack || error) + '\n\n'); } catch (_) {}
+  try { dialog.showErrorBox('Insighters Hub', 'Se produjo un error.\n\n' + (error && error.message || error)); } catch (_) {}
+});
+
+process.on('unhandledRejection', (reason) => {
+  try { fs.appendFileSync(errorLogPath(), new Date().toISOString() + '\nUnhandled rejection: ' + String(reason) + '\n\n'); } catch (_) {}
+});
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  });
+
+  app.whenReady().then(() => {
+    if (process.platform === 'win32') app.setAppUserModelId('com.insighters.hub');
+    app.userAgentFallback = realChromeUserAgent();
+    session.fromPartition(EXTERNAL_PARTITION).setUserAgent(app.userAgentFallback);
+    createMainWindow();
+    setupAutoUpdates();
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
+    });
+  });
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+  });
+}
