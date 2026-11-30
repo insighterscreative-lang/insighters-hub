@@ -239,10 +239,16 @@ function close(state) {
   if (isAlive(state.hwnd)) api.PostMessageW(state.hwnd, WM_CLOSE, 0, 0);
 }
 
+// Deja la ventana de Chrome justo debajo de la franja del Hub.
+function placeBelow(hwnd, topHwnd) {
+  if (!loadApi() || !isAlive(hwnd) || !topHwnd) return;
+  api.SetWindowPos(hwnd, topHwnd, 0, 0, 0, 0, 0x0001 | 0x0002 | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+}
+
 function setOwner(hwnd, ownerHwnd) {
   if (!loadApi() || !hwnd) return false;
   api.SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, ownerHwnd || 0);
   return true;
 }
 
-module.exports = { isSupported, findChrome, open, adopt, show, hide, close, place, isAlive, ensureRegion, setOwner };
+module.exports = { isSupported, findChrome, open, adopt, show, hide, close, place, isAlive, ensureRegion, setOwner, placeBelow };

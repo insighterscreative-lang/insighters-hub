@@ -123,6 +123,20 @@ function syncExtHeader() {
     extHeaderOwner = panel.state.hwnd;
   }
   if (!extHeader.isVisible()) extHeader.showInactive();
+  keepHeaderOnTop(panel);
+}
+
+function keepHeaderOnTop(panel) {
+  if (!extHeader || extHeader.isDestroyed() || !extHeader.isVisible() || !panel || !panel.state || !panel.state.hwnd) return;
+  const header = windowHandle(extHeader);
+  chromeWindow.placeBelow(panel.state.hwnd, header);
+  extHeader.moveTop();
+  clearTimeout(panel.raiseTimer);
+  panel.raiseTimer = setTimeout(() => {
+    if (!extHeader || extHeader.isDestroyed() || !extHeader.isVisible()) return;
+    chromeWindow.placeBelow(panel.state.hwnd, header);
+    extHeader.moveTop();
+  }, 120);
 }
 
 function createExtHeader() {
@@ -248,6 +262,9 @@ function watchChromePanels() {
     if (panel.kind !== 'chrome' || panel.pending) continue;
     if (!chromeWindow.isAlive(panel.state.hwnd)) { closePanel(panel.id); continue; }
     if (panel.visible) chromeWindow.ensureRegion(panel.state);
+    if (panel.visible && panel.id === activePanelId && extHeader && !extHeader.isDestroyed() && extHeader.isVisible()) {
+      chromeWindow.placeBelow(panel.state.hwnd, windowHandle(extHeader));
+    }
   }
 }
 
