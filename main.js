@@ -263,7 +263,9 @@ ipcMain.handle('start-external-panel-resize', () => {
 ipcMain.handle('resize-external-panel-by', (_event, delta) => {
   if (!resizingExternalPanel || !activePanelId || !panels.has(activePanelId)) return { ok: false };
   const current = panels.get(activePanelId).width;
-  return { ok: true, width: applyPanelWidth(current + Number(delta || 0)) };
+  const width = applyPanelWidth(current + Number(delta || 0));
+  if (width !== current) sendToHub('external-panel-width', width);
+  return { ok: true, width };
 });
 
 ipcMain.handle('end-external-panel-resize', () => {
