@@ -661,7 +661,9 @@ function dragMove(e){
   }
   ghost.style.left=e.clientX+'px';ghost.style.top=e.clientY+'px';
   const r=stage.getBoundingClientRect();
-  const inside=e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom&&!(S.mode==='dock'&&dock.matches(':hover'));
+  const dr=dock.getBoundingClientRect();
+  const overDock=S.mode==='dock'&&dock.classList.contains('show')&&e.clientX>=dr.left&&e.clientX<=dr.right&&e.clientY>=dr.top&&e.clientY<=dr.bottom;
+  const inside=e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom&&!overDock;
   DG.zone=inside?zoneAt(e.clientX):null;
   drop.classList.toggle('on',!!DG.zone);
   if(DG.zone)showZone(DG.zone);
