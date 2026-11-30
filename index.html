@@ -377,7 +377,21 @@ function syncExternalLayout(){
   // render from syncExternalLayout would create a permanent animation loop.
   extLayoutTimer=setTimeout(()=>{ extLayoutTimer=null; },180);
 }
-function renderExtTabs(){const box=extSide.querySelector('.esTabs');if(!box)return;box.innerHTML='';EXT_SIDE.tabs.forEach(t=>{const x=EXT.find(q=>q.id===t.id)||{id:t.id,name:t.title||t.id,c:'#a238ff'};const b=document.createElement('button');b.className='esTabItem'+(t.id===EXT_SIDE.id?' active':'');b.title=x.name;b.innerHTML=`<span class="tabIcon">${mark(x,18,5)}</span><span class="tabName">${x.name}</span>`;b.addEventListener('click',()=>{EXT_SIDE.id=t.id;setExtVisible(true);if(window.electronAPI?.isDesktop)window.electronAPI.focusExternalPanel(t.id);extSide.classList.add('open');extSide.setAttribute('aria-hidden','false');syncExternalLayout();renderExtTabs();render();});box.appendChild(b);});}
+function selectExtTab(id){EXT_SIDE.id=id;setExtVisible(true);if(window.electronAPI?.isDesktop)window.electronAPI.focusExternalPanel(id);extSide.classList.add('open');extSide.setAttribute('aria-hidden','false');syncExternalLayout();renderExtTabs();render();}
+function pushHeaderState(){
+  if(!window.electronAPI?.setHeaderState)return;
+  const tabs=EXT_SIDE.tabs.map(t=>{const x=EXT.find(q=>q.id===t.id)||{};return {id:t.id,name:x.name||t.title||t.id,logo:x.logo||'',color:x.c||'#a238ff'};});
+  window.electronAPI.setHeaderState({tabs,activeId:EXT_SIDE.id,pinned:EXT_SIDE.pinned});
+}
+function renderExtTabs(){const box=extSide.querySelector('.esTabs');if(!box)return;box.innerHTML='';EXT_SIDE.tabs.forEach(t=>{const x=EXT.find(q=>q.id===t.id)||{id:t.id,name:t.title||t.id,c:'#a238ff'};const b=document.createElement('button');b.className='esTabItem'+(t.id===EXT_SIDE.id?' active':'');b.title=x.name;b.innerHTML=`<span class="tabIcon">${mark(x,18,5)}</span><span class="tabName">${x.name}</span>`;b.addEventListener('click',()=>selectExtTab(t.id));box.appendChild(b);});pushHeaderState();}
+window.electronAPI?.onHeaderAction?.(a=>{
+  if(!a)return;
+  if(a.type==='tab'&&a.id)selectExtTab(a.id);
+  else if(a.type==='reload')extSide.querySelector('.esReload').click();
+  else if(a.type==='outside')extSide.querySelector('.esTab').click();
+  else if(a.type==='pin')setExtPinned(!EXT_SIDE.pinned);
+  else if(a.type==='close')closeExtSide();
+});
 function hideExtSide(){
   if(!EXT_SIDE.id)return;
   setExtVisible(false);
@@ -387,7 +401,7 @@ function hideExtSide(){
   if(window.electronAPI?.isDesktop)window.electronAPI.hideExternalPanel(EXT_SIDE.id);
 }
 function closeExtSide(){const id=EXT_SIDE.id;setExtVisible(false);extSide.classList.remove('open');extSide.setAttribute('aria-hidden','true');EXT_SIDE.id=null;EXT_SIDE.tabs=[];document.body.classList.remove('extPinned');if(window.electronAPI?.isDesktop&&id)window.electronAPI.closeExternalPanel(id);renderExtTabs();render();}
-function setExtPinned(v){EXT_SIDE.pinned=!!v;try{localStorage.setItem('hub_ext_pinned',EXT_SIDE.pinned?'1':'0');}catch(e){}extSide.querySelector('.esPin').classList.toggle('on',EXT_SIDE.pinned);extSide.querySelector('.esPin').title=EXT_SIDE.pinned?'Desfijar panel':'Fijar panel';syncExternalLayout();render();}
+function setExtPinned(v){EXT_SIDE.pinned=!!v;setTimeout(pushHeaderState,0);try{localStorage.setItem('hub_ext_pinned',EXT_SIDE.pinned?'1':'0');}catch(e){}extSide.querySelector('.esPin').classList.toggle('on',EXT_SIDE.pinned);extSide.querySelector('.esPin').title=EXT_SIDE.pinned?'Desfijar panel':'Fijar panel';syncExternalLayout();render();}
 function openExtSide(x){EXT_SIDE.id=x.id;setExtVisible(true);if(!EXT_SIDE.tabs.some(t=>t.id===x.id))EXT_SIDE.tabs.push({id:x.id,title:x.name});extSide.classList.add('open');extSide.setAttribute('aria-hidden','false');extSide.querySelector('.esPin').classList.toggle('on',EXT_SIDE.pinned);extSide.querySelector('.esPin').title=EXT_SIDE.pinned?'Desfijar panel':'Fijar panel';renderExtTabs();syncExternalLayout();if(window.electronAPI?.isDesktop)window.electronAPI.openExternalPanel({id:x.id,url:x.url,title:x.name,mode:x.out?'chrome':undefined}).then(r=>{if(r&&r.fallback)extFailed(x.id);}).catch(()=>{});render();}
 function extFailed(id){
   const x=EXT.find(q=>q.id===id);

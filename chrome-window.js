@@ -239,4 +239,10 @@ function close(state) {
   if (isAlive(state.hwnd)) api.PostMessageW(state.hwnd, WM_CLOSE, 0, 0);
 }
 
-module.exports = { isSupported, findChrome, open, adopt, show, hide, close, place, isAlive, ensureRegion };
+function setOwner(hwnd, ownerHwnd) {
+  if (!loadApi() || !hwnd) return false;
+  api.SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, ownerHwnd || 0);
+  return true;
+}
+
+module.exports = { isSupported, findChrome, open, adopt, show, hide, close, place, isAlive, ensureRegion, setOwner };

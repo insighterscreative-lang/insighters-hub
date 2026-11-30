@@ -19,6 +19,9 @@ let panelOffset = 0;
 let resizingExternalPanel = false;
 let panelResizer = null;
 let updateReady = false;
+let extHeader = null;
+let extHeaderOwner = 0;
+let headerState = { tabs: [], activeId: null, pinned: false };
 
 const EXTERNAL_PARTITION = 'persist:insighters-external';
 const DEFAULT_CHROME_CAPTION = 32;
@@ -92,10 +95,59 @@ function showChrome(panel, focus) {
   if (!panel.state || !panel.state.hwnd) return;
   const t = chromeTarget(panel);
   chromeWindow.show(panel.state, t.rect, t.caption, focus);
+  syncExtHeader();
+}
+
+function windowHandle(win) {
+  const b = win.getNativeWindowHandle();
+  return b.length >= 8 ? Number(b.readBigUInt64LE(0)) : b.readUInt32LE(0);
+}
+
+function hideExtHeader() {
+  if (extHeader && !extHeader.isDestroyed() && extHeader.isVisible()) extHeader.hide();
+}
+
+// Franja con las pestañas y botones del panel, encima de la barra de título de Chrome.
+function syncExtHeader() {
+  if (!extHeader || extHeader.isDestroyed() || !mainWindow || mainWindow.isDestroyed()) return;
+  const panel = activePanelId ? panels.get(activePanelId) : null;
+  if (!panel || panel.kind !== 'chrome' || !panel.visible || !panel.state || !panel.state.hwnd || mainWindow.isMinimized()) {
+    hideExtHeader();
+    return;
+  }
+  const r = panelDipRect(panel);
+  const cb = mainWindow.getContentBounds();
+  extHeader.setBounds({ x: cb.x + r.x, y: cb.y, width: r.width, height: PANEL_HEADER_HEIGHT });
+  if (extHeaderOwner !== panel.state.hwnd) {
+    chromeWindow.setOwner(windowHandle(extHeader), panel.state.hwnd);
+    extHeaderOwner = panel.state.hwnd;
+  }
+  if (!extHeader.isVisible()) extHeader.showInactive();
+}
+
+function createExtHeader() {
+  extHeader = new BrowserWindow({
+    show: false,
+    frame: false,
+    thickFrame: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    roundedCorners: false,
+    backgroundColor: '#14171f',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+  });
+  extHeader.setMenuBarVisibility(false);
+  extHeader.loadFile(path.join(__dirname, 'header.html'));
+  extHeader.webContents.on('did-finish-load', () => extHeader.webContents.send('header-state', headerState));
 }
 
 function hidePanelSurface(panel) {
-  if (panel.kind === 'chrome') { if (panel.state) chromeWindow.hide(panel.state); return; }
+  if (panel.kind === 'chrome') { hideExtHeader(); if (panel.state) chromeWindow.hide(panel.state); return; }
   try { mainWindow.contentView.removeChildView(panel.view); } catch (_) {}
 }
 
@@ -107,6 +159,7 @@ function setPanelBounds(panel) {
     if (panel.state && panel.state.hwnd) {
       const t = chromeTarget(panel);
       chromeWindow.place(panel.state, t.rect, t.caption, false);
+      syncExtHeader();
     }
   } else {
     if (!panel.view || panel.view.webContents.isDestroyed()) return;
@@ -264,6 +317,7 @@ function closePanel(id) {
   panel.visible = false;
   panels.delete(id);
   if (panel.kind === 'chrome') {
+    hideExtHeader();
     if (panel.state) chromeWindow.close(panel.state);
   } else {
     try { mainWindow.contentView.removeChildView(panel.view); } catch (_) {}
@@ -318,6 +372,7 @@ function createMainWindow() {
   panelResizer.webContents.loadURL(RESIZER_HTML);
   mainWindow.contentView.addChildView(panelResizer);
   hideResizer();
+  createExtHeader();
   loadHub();
 
   mainWindow.webContents.on('focus', () => {
@@ -335,12 +390,16 @@ function createMainWindow() {
   mainWindow.on('maximize', syncPanels);
   mainWindow.on('unmaximize', syncPanels);
   mainWindow.on('restore', syncPanels);
+  mainWindow.on('minimize', hideExtHeader);
   const chromeWatch = setInterval(watchChromePanels, 250);
 
   mainWindow.on('closed', () => {
     if (panelResizer && !panelResizer.webContents.isDestroyed()) { try { panelResizer.webContents.close(); } catch (_) {} }
     panelResizer = null;
     clearInterval(chromeWatch);
+    if (extHeader && !extHeader.isDestroyed()) extHeader.destroy();
+    extHeader = null;
+    extHeaderOwner = 0;
     for (const panel of panels.values()) {
       if (panel.kind === 'chrome') { if (panel.state) chromeWindow.close(panel.state); continue; }
       try { panel.view.webContents.close(); } catch (_) {}
@@ -396,9 +455,22 @@ ipcMain.handle('close-external-panel', (_event, id) => { closePanel(id); return 
 ipcMain.handle('hide-external-panel', (_event, id) => ({ ok: hidePanel(id) }));
 ipcMain.handle('focus-external-panel', (_event, id) => ({ ok: activatePanel(id) }));
 
+ipcMain.on('ext-header-state', (_event, state) => {
+  headerState = state || headerState;
+  if (extHeader && !extHeader.isDestroyed()) extHeader.webContents.send('header-state', headerState);
+});
+
+ipcMain.on('ext-header-action', (_event, action) => sendToHub('header-action', action));
+
 ipcMain.handle('reload-external-panel', (_event, id) => {
   const panel = panels.get(id);
-  if (!panel || panel.kind === 'chrome' || panel.view.webContents.isDestroyed()) return { ok: false };
+  if (panel && panel.kind === 'chrome') {
+    const payload = { id: panel.id, url: panel.url, title: panel.title };
+    closePanel(id);
+    createChromePanel(payload);
+    return { ok: true };
+  }
+  if (!panel || panel.view.webContents.isDestroyed()) return { ok: false };
   panel.view.webContents.reload();
   return { ok: true };
 });

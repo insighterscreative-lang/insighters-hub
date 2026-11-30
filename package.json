@@ -1,6 +1,6 @@
 {
   "name": "insighters-hub-desktop",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Insighters Hub para Windows",
   "main": "main.js",
   "author": "Insighters",
@@ -24,6 +24,7 @@
     "asar": true,
     "files": [
       "index.html",
+      "header.html",
       "main.js",
       "preload.js",
       "chrome-window.js",

@@ -21,5 +21,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onExternalPanelFailed: (callback) => ipcRenderer.on('external-panel-failed', (_event, payload) => callback(payload)),
   getVersion: () => ipcRenderer.invoke('app-version'),
   onUpdateReady: (callback) => ipcRenderer.on('update-ready', () => callback()),
-  installUpdate: () => ipcRenderer.invoke('install-update')
+  installUpdate: () => ipcRenderer.invoke('install-update'),
+  setHeaderState: (state) => ipcRenderer.send('ext-header-state', state),
+  onHeaderAction: (callback) => ipcRenderer.on('header-action', (_event, action) => callback(action)),
+  headerAction: (action) => ipcRenderer.send('ext-header-action', action),
+  onHeaderState: (callback) => ipcRenderer.on('header-state', (_event, state) => callback(state))
 });
