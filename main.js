@@ -1,6 +1,7 @@
-const { app, BrowserWindow, WebContentsView, ipcMain, session, shell, dialog } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, session, shell, dialog, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const chromeWindow = require('./chrome-window');
 
 let autoUpdater = null;
 try { ({ autoUpdater } = require('electron-updater')); } catch (_) {}
@@ -20,6 +21,21 @@ let panelResizer = null;
 let updateReady = false;
 
 const EXTERNAL_PARTITION = 'persist:insighters-external';
+const DEFAULT_CHROME_CAPTION = 32;
+
+function chromeCaptionDip() {
+  try {
+    const cfg = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'hub-chrome.json'), 'utf8'));
+    const v = Number(cfg.captionDip);
+    if (Number.isFinite(v) && v >= 0 && v <= 80) return v;
+  } catch (_) {}
+  return DEFAULT_CHROME_CAPTION;
+}
+
+function ownerHandle() {
+  const b = mainWindow.getNativeWindowHandle();
+  return b.length >= 8 ? Number(b.readBigUInt64LE(0)) : b.readUInt32LE(0);
+}
 
 function errorLogPath() {
   return path.join(app.getPath('userData'), 'insighters-error.log');
@@ -54,17 +70,48 @@ function sendPanelState() {
   });
 }
 
-function setPanelBounds(panel) {
-  if (!mainWindow || mainWindow.isDestroyed() || !panel || !panel.view || panel.view.webContents.isDestroyed()) return;
+function panelDipRect(panel) {
   const { width: cw, height: ch } = contentSize();
-  if (cw < 1 || ch < 1 || panel.visible === false) return;
-
   const x = Math.max(0, Math.min(panelOffset, Math.max(0, cw - MIN_PANEL_WIDTH)));
   const available = Math.max(MIN_PANEL_WIDTH, cw - x);
   const width = Math.max(MIN_PANEL_WIDTH, Math.min(panel.width || DEFAULT_PANEL_WIDTH, MAX_PANEL_WIDTH, available));
   const height = Math.max(PANEL_MIN_HEIGHT, ch - PANEL_HEADER_HEIGHT);
+  return { x: Math.round(x), y: PANEL_HEADER_HEIGHT, width: Math.round(width), height: Math.round(height) };
+}
 
-  panel.view.setBounds({ x: Math.round(x), y: PANEL_HEADER_HEIGHT, width: Math.round(width), height: Math.round(height) });
+function chromeTarget(panel) {
+  const r = panelDipRect(panel);
+  const cb = mainWindow.getContentBounds();
+  const dip = { x: cb.x + r.x, y: cb.y + r.y, width: r.width, height: r.height };
+  const rect = process.platform === 'win32' ? screen.dipToScreenRect(mainWindow, dip) : dip;
+  const scale = (screen.getDisplayMatching(dip) || {}).scaleFactor || 1;
+  return { rect, caption: Math.round(chromeCaptionDip() * scale) };
+}
+
+function showChrome(panel, focus) {
+  if (!panel.state || !panel.state.hwnd) return;
+  const t = chromeTarget(panel);
+  chromeWindow.show(panel.state, t.rect, t.caption, focus);
+}
+
+function hidePanelSurface(panel) {
+  if (panel.kind === 'chrome') { if (panel.state) chromeWindow.hide(panel.state); return; }
+  try { mainWindow.contentView.removeChildView(panel.view); } catch (_) {}
+}
+
+function setPanelBounds(panel) {
+  if (!mainWindow || mainWindow.isDestroyed() || !panel) return;
+  const { width: cw, height: ch } = contentSize();
+  if (cw < 1 || ch < 1 || panel.visible === false) return;
+  if (panel.kind === 'chrome') {
+    if (panel.state && panel.state.hwnd) {
+      const t = chromeTarget(panel);
+      chromeWindow.place(panel.state, t.rect, t.caption, false);
+    }
+  } else {
+    if (!panel.view || panel.view.webContents.isDestroyed()) return;
+    panel.view.setBounds(panelDipRect(panel));
+  }
   if (panel === panels.get(activePanelId)) syncPanelResizer();
 }
 
@@ -93,20 +140,61 @@ function applyPanelWidth(value) {
 function activatePanel(id) {
   if (!panels.has(id) || !mainWindow || mainWindow.isDestroyed()) return false;
   activePanelId = id;
-  for (const p of panels.values()) {
-    p.visible = false;
-    try { mainWindow.contentView.removeChildView(p.view); } catch (_) {}
-  }
   const panel = panels.get(id);
+  for (const p of panels.values()) {
+    if (p !== panel || p.kind !== 'chrome') hidePanelSurface(p);
+    p.visible = false;
+  }
   panel.visible = true;
   try {
-    mainWindow.contentView.addChildView(panel.view);
+    if (panel.kind !== 'chrome') mainWindow.contentView.addChildView(panel.view);
     if (panelResizer && !panelResizer.webContents.isDestroyed()) mainWindow.contentView.addChildView(panelResizer);
   } catch (_) {}
+  if (panel.kind === 'chrome') showChrome(panel, true);
   setPanelBounds(panel);
   sendPanelState();
-  if (!panel.view.webContents.isDestroyed()) panel.view.webContents.focus();
+  if (panel.kind !== 'chrome' && !panel.view.webContents.isDestroyed()) panel.view.webContents.focus();
   return true;
+}
+
+function escapeRegExp(text) {
+  return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function createChromePanel({ id, url, title }) {
+  const existing = panels.get(id);
+  if (existing && existing.kind === 'chrome') { activatePanel(id); return existing; }
+  const panel = { id, url, title: title || id, kind: 'chrome', state: { hwnd: 0 }, pending: true, width: DEFAULT_PANEL_WIDTH, visible: false };
+  const current = activePanelId ? panels.get(activePanelId) : null;
+  if (current) panel.width = current.width;
+  panels.set(id, panel);
+  activatePanel(id);
+  const t = chromeTarget(panel);
+  chromeWindow.open(url, new RegExp(escapeRegExp(title || id), 'i'), t.rect).then(hwnd => {
+    if (panels.get(id) !== panel) { if (hwnd) chromeWindow.close({ hwnd }); return; }
+    panel.pending = false;
+    if (!hwnd) {
+      closePanel(id);
+      sendToHub('external-panel-failed', { id, url });
+      return;
+    }
+    panel.state.hwnd = hwnd;
+    chromeWindow.adopt(hwnd, ownerHandle());
+    if (panel.visible) showChrome(panel, true);
+    else chromeWindow.hide(panel.state);
+  }).catch(() => {
+    if (panels.get(id) !== panel) return;
+    closePanel(id);
+    sendToHub('external-panel-failed', { id, url });
+  });
+  return panel;
+}
+
+function watchChromePanels() {
+  for (const panel of [...panels.values()]) {
+    if (panel.kind !== 'chrome' || panel.pending) continue;
+    if (!chromeWindow.isAlive(panel.state.hwnd)) closePanel(panel.id);
+  }
 }
 
 function createPanel({ id, url, title }) {
@@ -164,7 +252,7 @@ function hidePanel(id) {
   const panel = panels.get(id);
   if (!panel || !mainWindow || mainWindow.isDestroyed()) return false;
   panel.visible = false;
-  try { mainWindow.contentView.removeChildView(panel.view); } catch (_) {}
+  hidePanelSurface(panel);
   hideResizer();
   return true;
 }
@@ -172,9 +260,13 @@ function hidePanel(id) {
 function closePanel(id) {
   const panel = panels.get(id);
   if (!panel) return;
-  try { mainWindow.contentView.removeChildView(panel.view); } catch (_) {}
   panel.visible = false;
   panels.delete(id);
+  if (panel.kind === 'chrome') {
+    if (panel.state) chromeWindow.close(panel.state);
+  } else {
+    try { mainWindow.contentView.removeChildView(panel.view); } catch (_) {}
+  }
   if (panel.view && !panel.view.webContents.isDestroyed()) {
     try { panel.view.webContents.close(); } catch (_) {}
   }
@@ -238,13 +330,20 @@ function createMainWindow() {
 
   const syncPanels = () => { for (const panel of panels.values()) setPanelBounds(panel); };
   mainWindow.on('resize', syncPanels);
+  mainWindow.on('move', syncPanels);
   mainWindow.on('maximize', syncPanels);
   mainWindow.on('unmaximize', syncPanels);
+  mainWindow.on('restore', syncPanels);
+  const chromeWatch = setInterval(watchChromePanels, 1000);
 
   mainWindow.on('closed', () => {
     if (panelResizer && !panelResizer.webContents.isDestroyed()) { try { panelResizer.webContents.close(); } catch (_) {} }
     panelResizer = null;
-    for (const panel of panels.values()) { try { panel.view.webContents.close(); } catch (_) {} }
+    clearInterval(chromeWatch);
+    for (const panel of panels.values()) {
+      if (panel.kind === 'chrome') { if (panel.state) chromeWindow.close(panel.state); continue; }
+      try { panel.view.webContents.close(); } catch (_) {}
+    }
     panels.clear();
     activePanelId = null;
     mainWindow = null;
@@ -283,6 +382,11 @@ ipcMain.handle('end-external-panel-resize', () => {
 
 ipcMain.handle('open-external-panel', (_event, payload) => {
   if (!mainWindow || !payload || !/^https:\/\//i.test(String(payload.url || ''))) return { ok: false };
+  if (payload.mode === 'chrome') {
+    if (!chromeWindow.isSupported()) return { ok: false, fallback: true };
+    const panel = createChromePanel(payload);
+    return { ok: true, id: payload.id, width: panel.width };
+  }
   const panel = createPanel(payload);
   return { ok: true, id: payload.id, width: panel.width };
 });
@@ -293,14 +397,16 @@ ipcMain.handle('focus-external-panel', (_event, id) => ({ ok: activatePanel(id) 
 
 ipcMain.handle('reload-external-panel', (_event, id) => {
   const panel = panels.get(id);
-  if (!panel || panel.view.webContents.isDestroyed()) return { ok: false };
+  if (!panel || panel.kind === 'chrome' || panel.view.webContents.isDestroyed()) return { ok: false };
   panel.view.webContents.reload();
   return { ok: true };
 });
 
 ipcMain.handle('open-external-url', (_event, id) => {
   const panel = panels.get(id);
-  if (!panel || panel.view.webContents.isDestroyed()) return { ok: false };
+  if (!panel) return { ok: false };
+  if (panel.kind === 'chrome') { shell.openExternal(panel.url).catch(() => {}); return { ok: true }; }
+  if (panel.view.webContents.isDestroyed()) return { ok: false };
   const url = panel.view.webContents.getURL() || panel.url;
   if (/^https?:\/\//i.test(url)) shell.openExternal(url).catch(() => {});
   return { ok: true };

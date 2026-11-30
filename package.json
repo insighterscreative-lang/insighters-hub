@@ -1,6 +1,6 @@
 {
   "name": "insighters-hub-desktop",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Insighters Hub para Windows",
   "main": "main.js",
   "author": "Insighters",
@@ -11,7 +11,8 @@
     "release": "electron-builder --win --x64 --publish always"
   },
   "dependencies": {
-    "electron-updater": "^6.3.9"
+    "electron-updater": "^6.3.9",
+    "koffi": "2.9.2"
   },
   "devDependencies": {
     "electron": "45.2.3",
@@ -25,6 +26,7 @@
       "index.html",
       "main.js",
       "preload.js",
+      "chrome-window.js",
       "assets/**/*",
       "package.json"
     ],
@@ -55,6 +57,9 @@
         "repo": "insighters-hub",
         "releaseType": "release"
       }
+    ],
+    "asarUnpack": [
+      "node_modules/koffi/**/*"
     ]
   },
   "repository": {

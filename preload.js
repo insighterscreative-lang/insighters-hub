@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onExternalPanelState: (callback) => ipcRenderer.on('external-panel-state', (_event, state) => callback(state)),
   onExternalPanelWidth: (callback) => ipcRenderer.on('external-panel-width', (_event, width) => callback(width)),
   onHubFocused: (callback) => ipcRenderer.on('hub-focused', () => callback()),
+  onExternalPanelFailed: (callback) => ipcRenderer.on('external-panel-failed', (_event, payload) => callback(payload)),
   getVersion: () => ipcRenderer.invoke('app-version'),
   onUpdateReady: (callback) => ipcRenderer.on('update-ready', () => callback()),
   installUpdate: () => ipcRenderer.invoke('install-update')
