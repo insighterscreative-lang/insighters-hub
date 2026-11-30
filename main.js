@@ -191,10 +191,11 @@ function loadHub() {
 }
 
 const RESIZER_HTML = 'data:text/html,' + encodeURIComponent(`<html><head><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;cursor:col-resize}body:after{content:"";position:absolute;left:4px;top:0;bottom:0;width:1px;background:transparent;transition:background .12s}body:hover:after{background:rgba(155,125,220,.55)}</style></head><body><script>
-const api=window.electronAPI;let down=false,lastX=0;
-document.body.addEventListener('pointerdown',e=>{down=true;lastX=e.clientX;document.body.setPointerCapture&&document.body.setPointerCapture(e.pointerId);api.startExternalPanelResize();e.preventDefault()});
-document.body.addEventListener('pointermove',e=>{if(!down)return;const dx=e.clientX-lastX;lastX=e.clientX;if(dx)api.resizeExternalPanelBy(dx)});
-const end=e=>{if(!down)return;down=false;try{document.body.releasePointerCapture(e.pointerId)}catch(_){}api.endExternalPanelResize()};
+const api=window.electronAPI;let down=false,lastX=0,pending=0,raf=0;
+const flush=()=>{raf=0;if(pending){const d=pending;pending=0;api.resizeExternalPanelBy(d)}};
+document.body.addEventListener('pointerdown',e=>{down=true;lastX=e.screenX;pending=0;document.body.setPointerCapture&&document.body.setPointerCapture(e.pointerId);api.startExternalPanelResize();e.preventDefault()});
+document.body.addEventListener('pointermove',e=>{if(!down)return;const dx=e.screenX-lastX;lastX=e.screenX;if(!dx)return;pending+=dx;if(!raf)raf=requestAnimationFrame(flush)});
+const end=e=>{if(!down)return;down=false;if(raf){cancelAnimationFrame(raf);flush()}try{document.body.releasePointerCapture(e.pointerId)}catch(_){}api.endExternalPanelResize()};
 document.body.addEventListener('pointerup',end);document.body.addEventListener('pointercancel',end);
 </script></body></html>`);
 
@@ -225,6 +226,11 @@ function createMainWindow() {
   mainWindow.contentView.addChildView(panelResizer);
   hideResizer();
   loadHub();
+
+  mainWindow.webContents.on('focus', () => {
+    const panel = activePanelId ? panels.get(activePanelId) : null;
+    if (panel && panel.visible) sendToHub('hub-focused', true);
+  });
 
   mainWindow.webContents.on('did-finish-load', () => {
     if (updateReady) sendToHub('update-ready', true);

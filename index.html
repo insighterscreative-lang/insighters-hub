@@ -52,6 +52,7 @@ body.dock #sb{display:none}
 /* ===== Panel lateral externo integrado (estilo Opera GX) ===== */
 :root{--extw:460px}
 body.extPinned:not(.empty) #stage{left:calc(var(--sbw) + var(--extw))}
+body.extResizing #stage,body.extResizing #dock{transition:none}
 body.extPinned.dock:not(.empty) #stage{left:var(--extw)}
 body.extPinned.empty #stage{left:var(--extw)}
 #extSide{position:fixed;left:var(--sbw);top:0;width:var(--extw);height:44px;z-index:260;background:linear-gradient(180deg,rgba(25,28,38,.98),rgba(14,17,24,.98));border-right:1px solid var(--line);border-bottom:1px solid var(--line);box-shadow:12px 0 30px rgba(0,0,0,.28);display:none;align-items:center;pointer-events:none;overflow:visible;}
@@ -381,7 +382,8 @@ function hideExtSide(){
 function closeExtSide(){const id=EXT_SIDE.id;setExtVisible(false);extSide.classList.remove('open');extSide.setAttribute('aria-hidden','true');EXT_SIDE.id=null;EXT_SIDE.tabs=[];document.body.classList.remove('extPinned');if(window.electronAPI?.isDesktop&&id)window.electronAPI.closeExternalPanel(id);renderExtTabs();render();}
 function setExtPinned(v){EXT_SIDE.pinned=!!v;try{localStorage.setItem('hub_ext_pinned',EXT_SIDE.pinned?'1':'0');}catch(e){}extSide.querySelector('.esPin').classList.toggle('on',EXT_SIDE.pinned);extSide.querySelector('.esPin').title=EXT_SIDE.pinned?'Desfijar panel':'Fijar panel';syncExternalLayout();render();}
 function openExtSide(x){EXT_SIDE.id=x.id;setExtVisible(true);if(!EXT_SIDE.tabs.some(t=>t.id===x.id))EXT_SIDE.tabs.push({id:x.id,title:x.name});extSide.classList.add('open');extSide.setAttribute('aria-hidden','false');extSide.querySelector('.esPin').classList.toggle('on',EXT_SIDE.pinned);extSide.querySelector('.esPin').title=EXT_SIDE.pinned?'Desfijar panel':'Fijar panel';renderExtTabs();syncExternalLayout();if(window.electronAPI?.isDesktop)window.electronAPI.openExternalPanel({id:x.id,url:x.url,title:x.name});render();}
-window.electronAPI?.onExternalPanelWidth?.(w=>{EXT_SIDE.w=Math.max(360,Math.min(720,Number(w)||460));document.documentElement.style.setProperty('--extw',EXT_SIDE.w+'px');try{localStorage.setItem('hub_ext_width',String(EXT_SIDE.w));}catch(e){}placeDock();});
+let extResizeT=null;
+window.electronAPI?.onExternalPanelWidth?.(w=>{document.body.classList.add('extResizing');clearTimeout(extResizeT);extResizeT=setTimeout(()=>document.body.classList.remove('extResizing'),220);EXT_SIDE.w=Math.max(360,Math.min(720,Number(w)||460));document.documentElement.style.setProperty('--extw',EXT_SIDE.w+'px');try{localStorage.setItem('hub_ext_width',String(EXT_SIDE.w));}catch(e){}placeDock();});
 if(window.electronAPI?.onExternalPanelState){window.electronAPI.onExternalPanelState(state=>{
   EXT_SIDE.tabs=Array.isArray(state.tabs)?state.tabs.map(t=>({id:t.id,title:t.title})):EXT_SIDE.tabs;
   const selectedId=state.selectedId||state.activeId||null;
@@ -744,7 +746,15 @@ function setMode(m){
 }
 addEventListener('pointerdown',e=>{if(!e.target.closest('.pop'))closePops();},true);
 // Click outside a non-pinned external panel hides it but keeps its session alive.
-addEventListener('pointerdown',e=>{if(EXT_SIDE.id&&EXT_SIDE.visible&&!EXT_SIDE.pinned&&!e.target.closest('#extSide')&&!e.target.closest('.pop'))hideExtSide();},true);
+let lastHubPointer=0;
+addEventListener('pointerdown',e=>{lastHubPointer=Date.now();if(EXT_SIDE.id&&EXT_SIDE.visible&&!EXT_SIDE.pinned&&!e.target.closest('#extSide')&&!e.target.closest('.pop'))hideExtSide();},true);
+function hideIfClickedApp(){
+  setTimeout(()=>{
+    if(EXT_SIDE.id&&EXT_SIDE.visible&&!EXT_SIDE.pinned&&!EXT_SIDE.suspended&&Date.now()-lastHubPointer>400)hideExtSide();
+  },120);
+}
+window.electronAPI?.onHubFocused?.(hideIfClickedApp);
+addEventListener('blur',()=>{setTimeout(()=>{if(document.activeElement&&document.activeElement.tagName==='IFRAME')hideIfClickedApp();},0);});
 addEventListener('blur',closePops);
 addEventListener('keydown',e=>{
   if(e.key==='Escape'){closePops();if(DG&&DG.on){DG.zone=null;dragEnd();}}
