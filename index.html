@@ -860,9 +860,11 @@ const UPD={version:'',ready:false};
 const HUBSET={bubble:true,autostart:true};
 
 /* ---------- notificaciones de las apps hacia la burbuja ---------- */
+const NOTIFIERS={};
 function appOfSource(src){
   let w=src;
   for(let i=0;i<6&&w;i++){
+    for(const id in NOTIFIERS){if(NOTIFIERS[id].contentWindow===w)return id;}
     for(const a of APPS){const f=WIN[a.id]&&WIN[a.id].querySelector('iframe');if(f&&f.contentWindow===w)return a.id;}
     try{if(w===w.parent)break;w=w.parent;}catch(_){break;}
   }
@@ -879,6 +881,8 @@ addEventListener('message',e=>{
   const d=e.data;if(!d||typeof d!=='object')return;
   if(!d.__hubNotify&&!d.__hubTitle&&d.type!=='insighters-notify')return;
   const id=appOfSource(e.source);if(!id)return;
+  const fromNotifier=!!(NOTIFIERS[id]&&isFromFrame(e.source,NOTIFIERS[id]));
+  if(NOTIFIERS[id]&&!fromNotifier)return;
   if(d.__hubNotify||d.type==='insighters-notify'){hubNotify(id,d.title,d.body);return;}
   const m=String(d.title||'').match(/^\s*[\(\[](\d+)\+?[\)\]]/);
   const n=m?parseInt(m[1],10):0;
@@ -886,7 +890,25 @@ addEventListener('message',e=>{
   TITLE_COUNTS[id]=n;
   if(n>prev){const clean=String(d.title).replace(/^\s*[\(\[]\d+\+?[\)\]]\s*/,'');hubNotify(id,n===1?'1 sin leer':n+' sin leer',clean);}
 });
+function isFromFrame(src,frame){
+  let w=src;
+  for(let i=0;i<6&&w;i++){if(frame.contentWindow===w)return true;try{if(w===w.parent)break;w=w.parent;}catch(_){break;}}
+  return false;
+}
+// Copia escondida de NODO: se queda siempre en Conversaciones para avisar de mensajes nuevos.
+function startNotifier(id){
+  if(NOTIFIERS[id]||!APP[id])return;
+  const f=document.createElement('iframe');
+  f.name='__hubNotifier';
+  f.src=APP[id].url;
+  f.setAttribute('aria-hidden','true');
+  f.tabIndex=-1;
+  f.style.cssText='position:fixed;left:-20000px;top:0;width:1280px;height:800px;border:0;opacity:0;pointer-events:none';
+  document.body.appendChild(f);
+  NOTIFIERS[id]=f;
+}
 if(window.electronAPI?.isDesktop){
+  setTimeout(()=>startNotifier('nodo'),3000);
   window.electronAPI.sendApps?.(Object.fromEntries(APPS.map(a=>[a.id,{name:a.name,color:a.c,logo:a.logo||''}])));
   window.electronAPI.onOpenApp?.(id=>{if(APP[id])openApp(id,'main');});
   window.electronAPI.getHubSettings?.().then(s=>Object.assign(HUBSET,s)).catch(()=>{});
