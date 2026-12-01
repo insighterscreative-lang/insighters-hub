@@ -279,6 +279,32 @@ function watchChromePanels() {
   }
 }
 
+function siteOf(url) {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    const parts = host.split('.');
+    return parts.length <= 2 ? host : parts.slice(-2).join('.');
+  } catch (_) { return ''; }
+}
+
+function sameSite(a, b) {
+  const sa = siteOf(a);
+  return !!sa && sa === siteOf(b);
+}
+
+const AUTH_HOSTS = /(^|\.)(accounts\.google\.com|appleid\.apple\.com|login\.microsoftonline\.com|login\.live\.com|facebook\.com|auth0\.com|okta\.com)$/i;
+function isAuthUrl(url) {
+  try {
+    const u = new URL(url);
+    return AUTH_HOSTS.test(u.hostname) || /(^|\.)auth\./i.test(u.hostname) || /\/(oauth|login|signin|sign-in|authorize)/i.test(u.pathname);
+  } catch (_) { return false; }
+}
+
+function panelUrlOf(view) {
+  for (const p of panels.values()) if (p.view === view) return p.url;
+  return '';
+}
+
 function createPanel({ id, url, title }) {
   const existing = panels.get(id);
   if (existing && existing.view && !existing.view.webContents.isDestroyed()) {
@@ -295,13 +321,35 @@ function createPanel({ id, url, title }) {
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, partition: EXTERNAL_PARTITION }
   });
   view.webContents.setUserAgent(realChromeUserAgent());
-  view.webContents.setWindowOpenHandler(() => ({
-    action: 'allow',
-    overrideBrowserWindowOptions: {
-      autoHideMenuBar: true,
-      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, partition: EXTERNAL_PARTITION }
+  // Enlaces del mismo sitio se abren dentro del panel; los inicios de sesión en ventana aparte; el resto en el navegador.
+  view.webContents.setWindowOpenHandler(({ url, disposition }) => {
+    const popup = {
+      action: 'allow',
+      overrideBrowserWindowOptions: {
+        autoHideMenuBar: true,
+        webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, partition: EXTERNAL_PARTITION }
+      }
+    };
+    if (!/^https?:\/\//i.test(url || '')) return popup;
+    if (isAuthUrl(url) || disposition === 'new-window') return popup;
+    if (sameSite(url, view.webContents.getURL() || panelUrlOf(view))) {
+      view.webContents.loadURL(url).catch(() => {});
+      return { action: 'deny' };
     }
-  }));
+    shell.openExternal(url).catch(() => {});
+    return { action: 'deny' };
+  });
+  // Si el sitio abre una ventana en blanco y luego la lleva a una página propia, esa página pasa al panel.
+  view.webContents.on('did-create-window', (child) => {
+    child.webContents.on('did-start-navigation', (e, legacyUrl, _inPlace, legacyMain) => {
+      const target = (e && e.url) || legacyUrl || '';
+      const isMain = e && typeof e.isMainFrame === 'boolean' ? e.isMainFrame : legacyMain !== false;
+      if (!isMain || !/^https?:\/\//i.test(target) || isAuthUrl(target)) return;
+      if (!sameSite(target, view.webContents.getURL() || panelUrlOf(view))) return;
+      view.webContents.loadURL(target).catch(() => {});
+      setImmediate(() => { if (!child.isDestroyed()) child.close(); });
+    });
+  });
 
   const panel = { id, url, title: title || id, view, width: DEFAULT_PANEL_WIDTH, visible: false };
   const current = activePanelId ? panels.get(activePanelId) : null;
