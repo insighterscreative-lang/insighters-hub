@@ -20,6 +20,14 @@ let apps = {};
 let items = [];
 let settings = { bubble: true, autostart: true };
 let hooks = { openHub: () => {}, quit: () => {} };
+let topTimer = null;
+
+// Windows a veces le quita el lugar de siempre encima; se recupera sin robar el foco.
+function keepOnTop() {
+  if (!win || win.isDestroyed() || !win.isVisible()) return;
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.moveTop();
+}
 
 const file = name => path.join(app.getPath('userData'), name);
 function readJson(name, fallback) {
@@ -92,12 +100,19 @@ function create(opts) {
     title: 'Notificaciones',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
-  win.setAlwaysOnTop(true, 'floating');
+  win.setAlwaysOnTop(true, 'screen-saver');
   win.setVisibleOnAllWorkspaces(true);
   win.setMenuBarVisibility(false);
   applyBounds();
   win.loadFile(path.join(__dirname, 'bubble.html'));
-  win.on('blur', () => { if (win && !win.isDestroyed()) win.webContents.send('bubble-blur'); });
+  win.on('blur', () => {
+    if (!win || win.isDestroyed()) return;
+    win.webContents.send('bubble-blur');
+    keepOnTop();
+  });
+  win.on('show', keepOnTop);
+  clearInterval(topTimer);
+  topTimer = setInterval(keepOnTop, 2000);
   win.webContents.on('did-finish-load', () => {
     sendState();
     if (settings.bubble !== false) win.showInactive();
@@ -136,6 +151,7 @@ function setMode(next) {
   if (!SIZES[next]) return;
   mode = next;
   applyBounds();
+  keepOnTop();
   if (next === 'list' && win && !win.isDestroyed()) win.focus();
 }
 
@@ -189,6 +205,7 @@ function setAutostart(v) {
 }
 
 function destroy() {
+  clearInterval(topTimer);
   if (win && !win.isDestroyed()) win.destroy();
   win = null;
 }
