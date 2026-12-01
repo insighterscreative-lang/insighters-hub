@@ -127,17 +127,17 @@ body.empty #extSide{left:0}
 
 
 /* ===== Dock ===== */
-#hot{position:fixed;left:0;right:0;bottom:0;height:5px;z-index:119;display:none}
+#hot{position:fixed;left:0;right:0;top:0;height:5px;z-index:119;display:none}
 body.dock #hot{display:block}
-#dock{position:fixed;left:50%;transition:transform .18s cubic-bezier(.2,.8,.2,1),left .18s ease;bottom:14px;z-index:120;display:none;align-items:flex-end;gap:8px;padding:8px;height:68px;border-radius:20px;background:linear-gradient(180deg,rgba(28,31,42,.96),rgba(16,18,26,.96));border:1px solid var(--line);box-shadow:0 20px 50px rgba(0,0,0,.55);transform:translate(-50%,140%);transition:transform .18s cubic-bezier(.2,.8,.2,1)}
+#dock{position:fixed;left:50%;transition:transform .18s cubic-bezier(.2,.8,.2,1),left .18s ease;top:14px;z-index:120;display:none;align-items:flex-start;gap:8px;padding:8px;height:68px;border-radius:20px;background:linear-gradient(180deg,rgba(28,31,42,.96),rgba(16,18,26,.96));border:1px solid var(--line);box-shadow:0 20px 50px rgba(0,0,0,.55);transform:translate(-50%,-140%);transition:transform .18s cubic-bezier(.2,.8,.2,1)}
 body.dock #dock{display:flex}
 #dock.show{transform:translate(-50%,0)}
 #dock .dsep{width:1px;height:36px;background:var(--line);align-self:center;margin:0 2px}
-.dk{position:relative;width:52px;height:52px;border-radius:14px;display:grid;place-items:center;color:var(--c,var(--text));background:color-mix(in srgb,var(--c,#8a93a3) 14%,var(--panel2));transform-origin:bottom center;transition:transform .09s ease-out}
-.dk .dot{position:absolute;bottom:-6px;left:50%;width:4px;height:4px;border-radius:50%;background:var(--c,var(--text));transform:translateX(-50%);opacity:0}
+.dk{position:relative;width:52px;height:52px;border-radius:14px;display:grid;place-items:center;color:var(--c,var(--text));background:color-mix(in srgb,var(--c,#8a93a3) 14%,var(--panel2));transform-origin:top center;transition:transform .09s ease-out}
+.dk .dot{position:absolute;top:-6px;left:50%;width:4px;height:4px;border-radius:50%;background:var(--c,var(--text));transform:translateX(-50%);opacity:0}
 .dk.live .dot{opacity:1}
 .dk.on{background:color-mix(in srgb,var(--c,#8a93a3) 28%,var(--panel2))}
-.dk .tt{position:absolute;bottom:calc(100% + 12px);left:50%;transform:translateX(-50%);white-space:nowrap;font-size:12px;font-weight:500;background:var(--panel2);border:1px solid var(--line);padding:5px 10px;border-radius:8px;opacity:0;pointer-events:none;transition:opacity .12s}
+.dk .tt{position:absolute;top:calc(100% + 12px);left:50%;transform:translateX(-50%);white-space:nowrap;font-size:12px;font-weight:500;background:var(--panel2);border:1px solid var(--line);padding:5px 10px;border-radius:8px;opacity:0;pointer-events:none;transition:opacity .12s}
 .dk:hover .tt{opacity:1}
 
 /* ===== Logos ===== */
@@ -773,7 +773,7 @@ function openCfg(anchor,where){
   cfg.style.minWidth='260px';
   const r=anchor.getBoundingClientRect();
   if(where==='home'){cfg.classList.add('open');posPop(cfg,r.right-cfg.offsetWidth,r.bottom+10);}
-  else if(S.mode==='dock'){cfg.classList.add('open');posPop(cfg,r.left+r.width/2-cfg.offsetWidth/2,r.top-cfg.offsetHeight-14);}
+  else if(S.mode==='dock'){cfg.classList.add('open');posPop(cfg,r.left+r.width/2-cfg.offsetWidth/2,r.bottom+14);}
   else{cfg.classList.add('open');posPop(cfg,r.right+12,r.bottom-cfg.offsetHeight);}
 }
 function setMode(m){
@@ -800,7 +800,7 @@ addEventListener('keydown',e=>{
   if(e.altKey&&(e.key==='0'||e.key==='h')){e.preventDefault();goHome();}
 });
 
-/* ---------- dock: aparece al acercar el mouse abajo ---------- */
+/* ---------- dock: aparece al acercar el mouse arriba ---------- */
 let dockHover=false,dockT=null;
 function popsOpen(){return cm.classList.contains('open')||cfg.classList.contains('open');}
 function dockPointerInside(){
@@ -812,11 +812,9 @@ function syncDock(){
   if(S.mode!=='dock')return;
   clearTimeout(dockT);
   const isShown=dock.classList.contains('show');
-  const nearBottom=window.__hubPointerY>=window.innerHeight-18;
-  // When hidden, the bottom hot-zone opens the dock. Once visible, it stays
-  // open only while the pointer is actually over the dock (or a menu is open).
+  const nearTop=window.__hubPointerY<=18;
   if(!isShown){
-    if(nearBottom||popsOpen()){ dock.classList.add('show'); }
+    if(nearTop||popsOpen()){ dock.classList.add('show'); }
     return;
   }
   if(dockHover||popsOpen()) return;
