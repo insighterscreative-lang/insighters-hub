@@ -21,6 +21,7 @@ let panelOffset = 0;
 let resizingExternalPanel = false;
 let panelResizer = null;
 let updateReady = false;
+let updateState = { status: 'idle', percent: 0, version: '' };
 let isQuitting = false;
 const startHidden = process.argv.includes('--hidden');
 let extHeader = null;
@@ -484,6 +485,7 @@ function createMainWindow() {
 
   mainWindow.webContents.on('did-finish-load', () => {
     if (updateReady) sendToHub('update-ready', true);
+    sendToHub('update-state', updateState);
   });
 
   const syncPanels = () => { for (const panel of panels.values()) setPanelBounds(panel); };
@@ -642,18 +644,40 @@ ipcMain.handle('install-update', () => {
   return { ok: true };
 });
 
+function setUpdateState(patch) {
+  updateState = Object.assign({}, updateState, patch);
+  sendToHub('update-state', updateState);
+}
+
+function checkUpdates() {
+  if (!autoUpdater || !app.isPackaged) { setUpdateState({ status: 'latest' }); return; }
+  if (updateReady || updateState.status === 'checking' || updateState.status === 'downloading') return;
+  autoUpdater.checkForUpdates().catch(() => setUpdateState({ status: 'error' }));
+}
+
 function setupAutoUpdates() {
   if (!autoUpdater || !app.isPackaged) return;
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
-  autoUpdater.on('update-downloaded', () => { updateReady = true; sendToHub('update-ready', true); });
+  autoUpdater.on('checking-for-update', () => setUpdateState({ status: 'checking' }));
+  autoUpdater.on('update-available', (info) => setUpdateState({ status: 'downloading', percent: 0, version: (info && info.version) || '' }));
+  autoUpdater.on('update-not-available', () => setUpdateState({ status: 'latest' }));
+  autoUpdater.on('download-progress', (p) => setUpdateState({ status: 'downloading', percent: Math.round((p && p.percent) || 0) }));
+  autoUpdater.on('update-downloaded', (info) => {
+    updateReady = true;
+    setUpdateState({ status: 'ready', percent: 100, version: (info && info.version) || updateState.version });
+    sendToHub('update-ready', true);
+  });
   autoUpdater.on('error', (error) => {
+    setUpdateState({ status: 'error' });
     try { fs.appendFileSync(errorLogPath(), new Date().toISOString() + '\nUpdate: ' + String(error && error.message || error) + '\n\n'); } catch (_) {}
   });
-  const check = () => autoUpdater.checkForUpdates().catch(() => {});
-  check();
-  setInterval(check, 4 * 60 * 60 * 1000);
+  checkUpdates();
+  setInterval(checkUpdates, 30 * 60 * 1000);
 }
+
+ipcMain.handle('check-update', () => { checkUpdates(); return updateState; });
+ipcMain.handle('update-state', () => updateState);
 
 process.on('uncaughtException', (error) => {
   try { fs.appendFileSync(errorLogPath(), new Date().toISOString() + '\n' + (error && error.stack || error) + '\n\n'); } catch (_) {}
