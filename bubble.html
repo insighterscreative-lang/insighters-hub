@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<style>
+:root{--bg:#0f1217;--panel:#14171f;--panel2:#1b2029;--line:#262c36;--text:#e8ebf0;--muted:#8a93a3;--accent:#a61ff0;--badge:#ff4d6d;--b:60px;--m:8px}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:transparent;color:var(--text);font-family:Inter,system-ui,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;user-select:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+svg{display:block;flex:none}
+#root{position:absolute;inset:0}
+
+/* Burbuja */
+#bubble{position:absolute;width:var(--b);height:var(--b);border-radius:50%;display:grid;place-items:center;cursor:grab;background:radial-gradient(circle at 35% 30%,#262b36,#11141a 70%);border:1px solid #2f3643;box-shadow:0 8px 22px rgba(0,0,0,.45);transition:transform .15s}
+#bubble:hover{transform:scale(1.04)}
+#bubble.drag{cursor:grabbing;transform:none}
+#bubble img{width:38px;height:38px;object-fit:contain;pointer-events:none;-webkit-user-drag:none}
+#count{position:absolute;top:-3px;right:-3px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--badge);color:#fff;font-size:11px;font-weight:700;display:none;align-items:center;justify-content:center;border:2px solid var(--bg)}
+#count.on{display:flex}
+
+/* Aviso */
+#toast{position:absolute;width:300px;height:var(--b);border-radius:14px;background:var(--panel);border:1px solid var(--line);box-shadow:0 10px 30px rgba(0,0,0,.5);display:none;align-items:center;gap:10px;padding:0 12px;cursor:pointer}
+#toast.on{display:flex}
+
+/* Lista */
+#list{position:absolute;width:340px;border-radius:16px;background:var(--panel);border:1px solid var(--line);box-shadow:0 18px 44px rgba(0,0,0,.55);display:none;flex-direction:column;overflow:hidden}
+#list.on{display:flex}
+.lh{height:48px;display:flex;align-items:center;gap:4px;padding:0 8px 0 14px;border-bottom:1px solid var(--line);flex:none}
+.lh .t{flex:1;font-size:14px;font-weight:600}
+.ib{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:var(--muted);transition:background .15s,color .15s}
+.ib:hover{background:var(--panel2);color:var(--text)}
+.ib.quit:hover{background:#3a1d22;color:#ff8a8a}
+.items{flex:1;overflow-y:auto;padding:6px}
+.items::-webkit-scrollbar{width:8px}.items::-webkit-scrollbar-thumb{background:#2a303b;border-radius:8px}
+.it{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;padding:10px;border-radius:12px;transition:background .15s}
+.it:hover{background:var(--panel2)}
+.it.unread{background:rgba(166,31,240,.08)}
+.it.unread:hover{background:rgba(166,31,240,.14)}
+.lg{width:32px;height:32px;border-radius:9px;flex:none;display:grid;place-items:center;overflow:hidden;color:#fff;font-weight:700;font-size:14px}
+.lg img{width:32px;height:32px;object-fit:cover;display:block}
+.tx{min-width:0;flex:1}
+.top{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted);margin-bottom:3px}
+.top .ap{font-weight:600;color:#b8bfcc}
+.top .tm{margin-left:auto;white-space:nowrap}
+.top .dt{width:7px;height:7px;border-radius:50%;background:var(--accent);flex:none}
+.ti{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bd{font-size:12px;color:var(--muted);line-height:1.35;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#toast .tx{min-width:0}
+#toast .top{margin-bottom:1px}
+#toast .bd{-webkit-line-clamp:1;margin-top:1px}
+.items{display:flex;flex-direction:column;gap:2px}
+.empty{height:100%;min-height:160px;display:grid;place-items:center;color:var(--muted);font-size:13px}
+.lf{height:30px;display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--muted);border-top:1px solid var(--line);flex:none}
+.lf b{color:var(--text);font-weight:600;margin-left:4px}
+</style>
+</head>
+<body>
+<div id="root">
+  <div id="toast"></div>
+  <div id="list">
+    <div class="lh">
+      <span class="t">Notificaciones</span>
+      <button class="ib" data-a="hub" title="Abrir Hub"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></button>
+      <button class="ib" data-a="read" title="Marcar todo como leído"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12.5l4.5 4.5L17 7"/><path d="M12 16l1 1L22.5 7"/></svg></button>
+      <button class="ib" data-a="clear" title="Borrar todo"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/></svg></button>
+      <button class="ib" data-a="hide" title="Ocultar burbuja"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.5 10.5 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-3 3.9M6.4 6.4A17 17 0 0 0 2.5 12s3.5 7 9.5 7a9.7 9.7 0 0 0 4.2-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg></button>
+      <button class="ib quit" data-a="quit" title="Salir del Hub"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v8"/><path d="M6.4 7.2a8 8 0 1 0 11.2 0"/></svg></button>
+    </div>
+    <div class="items" id="items"></div>
+    <div class="lf">Powered by<b>Insighters</b></div>
+  </div>
+  <div id="bubble"><img src="assets/insighters-eye.png" alt=""><span id="count"></span></div>
+</div>
+<script>
+const api = window.electronAPI;
+const B = 60, M = 8, GAP = 10;
+const bubble = document.getElementById('bubble');
+const count = document.getElementById('count');
+const toast = document.getElementById('toast');
+const list = document.getElementById('list');
+const itemsBox = document.getElementById('items');
+let state = { items: [], apps: {}, anchor: { right: true, bottom: true }, mode: 'collapsed' };
+let toastTimer = null;
+
+function esc(s) { return String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function ago(ts) {
+  const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  if (s < 60) return 'ahora';
+  const m = Math.round(s / 60); if (m < 60) return m + ' min';
+  const h = Math.round(m / 60); if (h < 24) return h + ' h';
+  return new Date(ts).toLocaleDateString('es-PE', { day: 'numeric', month: 'short' });
+}
+function logo(appId) {
+  const a = state.apps[appId] || {};
+  if (a.logo) return `<span class="lg"><img src="${a.logo}" alt=""></span>`;
+  return `<span class="lg" style="background:${a.color || '#a61ff0'}">${esc((a.name || '?').charAt(0))}</span>`;
+}
+function itemHtml(n, cls) {
+  const a = state.apps[n.app] || {};
+  return `${logo(n.app)}<span class="tx"><span class="top"><span class="ap">${esc(a.name || n.app)}</span>${n.read ? '' : '<span class="dt"></span>'}<span class="tm">${ago(n.ts)}</span></span><span class="ti">${esc(n.title)}</span>${n.body ? `<span class="bd">${esc(n.body)}</span>` : ''}</span>`;
+}
+
+// Ubica la burbuja en su esquina y la tarjeta o lista al lado contrario.
+function layout() {
+  const { right, bottom } = state.anchor;
+  const W = innerWidth, H = innerHeight;
+  const bx = right ? W - M - B : M;
+  const by = bottom ? H - M - B : M;
+  Object.assign(bubble.style, { left: bx + 'px', top: by + 'px' });
+  const tw = 300;
+  Object.assign(toast.style, { left: (right ? bx - GAP - tw : bx + B + GAP) + 'px', top: by + 'px' });
+  const lw = 340, lh = H - M * 2 - B - GAP;
+  Object.assign(list.style, { left: (right ? W - M - lw : M) + 'px', top: (bottom ? M : M + B + GAP) + 'px', height: lh + 'px' });
+}
+
+function renderCount() {
+  const n = state.items.filter(i => !i.read).length;
+  count.textContent = n > 99 ? '99+' : String(n);
+  count.classList.toggle('on', n > 0);
+}
+function renderList() {
+  if (!state.items.length) { itemsBox.innerHTML = '<div class="empty">Sin notificaciones</div>'; return; }
+  itemsBox.innerHTML = '';
+  state.items.forEach(n => {
+    const b = document.createElement('button');
+    b.className = 'it' + (n.read ? '' : ' unread');
+    b.innerHTML = itemHtml(n);
+    b.addEventListener('click', () => { api.bubbleOpen(n.app, n.id); setMode('collapsed'); });
+    itemsBox.appendChild(b);
+  });
+}
+function setMode(mode) {
+  state.mode = mode;
+  toast.classList.toggle('on', mode === 'toast');
+  list.classList.toggle('on', mode === 'list');
+  if (mode !== 'toast') clearTimeout(toastTimer);
+  api.bubbleMode(mode);
+}
+
+api.onBubbleState(s => {
+  state.items = s.items || [];
+  state.apps = s.apps || state.apps;
+  if (s.anchor) state.anchor = s.anchor;
+  layout(); renderCount();
+  if (state.mode === 'list') renderList();
+});
+api.onBubbleToast(n => {
+  if (state.mode === 'list') { renderList(); return; }
+  toast.innerHTML = itemHtml(n);
+  toast.onclick = () => { api.bubbleOpen(n.app, n.id); setMode('collapsed'); };
+  setMode('toast');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { if (state.mode === 'toast' && !toast.matches(':hover')) setMode('collapsed'); }, 5000);
+});
+toast.addEventListener('mouseleave', () => { if (state.mode === 'toast') { clearTimeout(toastTimer); toastTimer = setTimeout(() => setMode('collapsed'), 1500); } });
+api.onBubbleBlur(() => { if (state.mode === 'list') setMode('collapsed'); });
+addEventListener('resize', layout);
+
+// Arrastrar la burbuja; un clic sin mover abre o cierra la lista.
+let drag = null;
+bubble.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
+  drag = { x: e.screenX, y: e.screenY, moved: false };
+  bubble.setPointerCapture(e.pointerId);
+});
+bubble.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dx = e.screenX - drag.x, dy = e.screenY - drag.y;
+  if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+  if (!drag.moved) { drag.moved = true; bubble.classList.add('drag'); if (state.mode !== 'collapsed') setMode('collapsed'); api.bubbleDrag('start'); }
+  api.bubbleDrag('move', dx, dy);
+});
+bubble.addEventListener('pointerup', e => {
+  if (!drag) return;
+  const moved = drag.moved;
+  drag = null;
+  bubble.classList.remove('drag');
+  try { bubble.releasePointerCapture(e.pointerId); } catch (_) {}
+  if (moved) { api.bubbleDrag('end'); return; }
+  if (state.mode === 'list') setMode('collapsed');
+  else { renderList(); setMode('list'); }
+});
+bubble.addEventListener('dblclick', () => api.bubbleOpen());
+
+document.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', () => {
+  const a = b.dataset.a;
+  if (a === 'hub') { api.bubbleOpen(); setMode('collapsed'); }
+  else if (a === 'read') api.bubbleAction('read');
+  else if (a === 'clear') api.bubbleAction('clear');
+  else if (a === 'hide') { setMode('collapsed'); api.bubbleAction('hide'); }
+  else if (a === 'quit') api.bubbleAction('quit');
+}));
+
+setInterval(() => { if (state.mode === 'list') renderList(); }, 30000);
+layout();
+api.bubbleReady();
+</script>
+</body>
+</html>

@@ -25,5 +25,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setHeaderState: (state) => ipcRenderer.send('ext-header-state', state),
   onHeaderAction: (callback) => ipcRenderer.on('header-action', (_event, action) => callback(action)),
   headerAction: (action) => ipcRenderer.send('ext-header-action', action),
-  onHeaderState: (callback) => ipcRenderer.on('header-state', (_event, state) => callback(state))
+  onHeaderState: (callback) => ipcRenderer.on('header-state', (_event, state) => callback(state)),
+  sendApps: (meta) => ipcRenderer.send('hub-apps', meta),
+  notify: (payload) => ipcRenderer.send('hub-notify', payload),
+  onOpenApp: (callback) => ipcRenderer.on('open-app', (_event, id) => callback(id)),
+  getHubSettings: () => ipcRenderer.invoke('hub-settings'),
+  setHubSetting: (key, value) => ipcRenderer.invoke('set-hub-setting', key, value),
+  bubbleReady: () => ipcRenderer.send('bubble-ready'),
+  bubbleMode: (mode) => ipcRenderer.send('bubble-mode', mode),
+  bubbleDrag: (stage, dx, dy) => ipcRenderer.send('bubble-drag', stage, dx, dy),
+  bubbleAction: (type) => ipcRenderer.send('bubble-action', type),
+  bubbleOpen: (appId, itemId) => ipcRenderer.send('bubble-open', appId, itemId),
+  onBubbleState: (callback) => ipcRenderer.on('bubble-state', (_event, state) => callback(state)),
+  onBubbleToast: (callback) => ipcRenderer.on('bubble-toast', (_event, item) => callback(item)),
+  onBubbleBlur: (callback) => ipcRenderer.on('bubble-blur', () => callback())
 });

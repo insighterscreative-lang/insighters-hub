@@ -1,6 +1,6 @@
 {
   "name": "insighters-hub-desktop",
-  "version": "1.0.8",
+  "version": "1.1.0",
   "description": "Insighters Hub para Windows",
   "main": "main.js",
   "author": "Insighters",
@@ -25,9 +25,12 @@
     "files": [
       "index.html",
       "header.html",
+      "bubble.html",
       "main.js",
       "preload.js",
       "chrome-window.js",
+      "bubble.js",
+      "frame-inject.js",
       "assets/**/*",
       "package.json"
     ],

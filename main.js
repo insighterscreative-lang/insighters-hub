@@ -1,7 +1,9 @@
-const { app, BrowserWindow, WebContentsView, ipcMain, session, shell, dialog, screen } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, session, shell, dialog, screen, webFrameMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const chromeWindow = require('./chrome-window');
+const bubble = require('./bubble');
+const FRAME_INJECT = require('./frame-inject');
 
 let autoUpdater = null;
 try { ({ autoUpdater } = require('electron-updater')); } catch (_) {}
@@ -19,6 +21,8 @@ let panelOffset = 0;
 let resizingExternalPanel = false;
 let panelResizer = null;
 let updateReady = false;
+let isQuitting = false;
+const startHidden = process.argv.includes('--hidden');
 let extHeader = null;
 let extHeaderOwner = 0;
 let headerState = { tabs: [], activeId: null, pinned: false };
@@ -380,14 +384,40 @@ function createMainWindow() {
     title: 'Insighters Hub',
     icon: path.join(__dirname, 'assets', 'insighters.ico'),
     autoHideMenuBar: true,
+    show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      backgroundThrottling: false
     }
   });
   mainWindow.setMenuBarVisibility(false);
+  mainWindow.once('ready-to-show', () => { if (!startHidden) mainWindow.show(); });
+
+  // Cerrar la ventana la esconde; la burbuja sigue. Para salir del todo se usa la burbuja.
+  mainWindow.on('close', (e) => {
+    if (isQuitting) return;
+    e.preventDefault();
+    mainWindow.hide();
+  });
+  mainWindow.on('hide', () => {
+    const panel = activePanelId ? panels.get(activePanelId) : null;
+    if (panel && panel.kind === 'chrome') hidePanelSurface(panel);
+  });
+  mainWindow.on('show', () => {
+    const panel = activePanelId ? panels.get(activePanelId) : null;
+    if (panel && panel.kind === 'chrome' && panel.visible) showChrome(panel, false);
+  });
+
+  mainWindow.webContents.on('did-frame-finish-load', (_e, isMainFrame, processId, routingId) => {
+    if (isMainFrame) return;
+    try {
+      const frame = webFrameMain.fromId(processId, routingId);
+      if (frame) frame.executeJavaScript(FRAME_INJECT).catch(() => {});
+    } catch (_) {}
+  });
 
   panelResizer = new WebContentsView({
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
@@ -524,8 +554,42 @@ ipcMain.handle('reload-hub', () => {
 
 ipcMain.handle('app-version', () => app.getVersion());
 
+function showHub(appId) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  if (appId) { sendToHub('open-app', appId); bubble.markRead(appId); }
+}
+
+function quitHub() {
+  isQuitting = true;
+  app.quit();
+}
+
+function applyAutostart() {
+  if (process.platform !== 'win32' || !app.isPackaged) return;
+  app.setLoginItemSettings({ openAtLogin: bubble.getSettings().autostart, path: process.execPath, args: ['--hidden'] });
+}
+
+ipcMain.on('hub-apps', (_e, meta) => { lastApps = meta || {}; bubble.setApps(lastApps); });
+ipcMain.on('hub-notify', (_e, n) => bubble.add(n));
+let lastApps = {};
+ipcMain.on('bubble-ready', () => bubble.setApps(lastApps));
+ipcMain.on('bubble-mode', (_e, mode) => bubble.setMode(mode));
+ipcMain.on('bubble-drag', (_e, stage, dx, dy) => bubble.drag(stage, dx, dy));
+ipcMain.on('bubble-action', (_e, type) => bubble.action(type));
+ipcMain.on('bubble-open', (_e, appId, itemId) => bubble.open(appId, itemId));
+ipcMain.handle('hub-settings', () => bubble.getSettings());
+ipcMain.handle('set-hub-setting', (_e, key, value) => {
+  if (key === 'bubble') bubble.setVisible(!!value);
+  if (key === 'autostart') { bubble.setAutostart(!!value); applyAutostart(); }
+  return bubble.getSettings();
+});
+
 ipcMain.handle('install-update', () => {
   if (!autoUpdater || !updateReady) return { ok: false };
+  isQuitting = true;
   setImmediate(() => autoUpdater.quitAndInstall());
   return { ok: true };
 });
@@ -555,17 +619,16 @@ process.on('unhandledRejection', (reason) => {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    if (!mainWindow) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
-  });
+  app.on('second-instance', () => showHub());
+  app.on('before-quit', () => { isQuitting = true; });
 
   app.whenReady().then(() => {
     if (process.platform === 'win32') app.setAppUserModelId('com.insighters.hub');
     app.userAgentFallback = realChromeUserAgent();
     session.fromPartition(EXTERNAL_PARTITION).setUserAgent(app.userAgentFallback);
     createMainWindow();
+    bubble.create({ openHub: showHub, quit: quitHub });
+    applyAutostart();
     setupAutoUpdates();
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
@@ -573,6 +636,7 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') app.quit();
+    if (isQuitting && process.platform !== 'darwin') app.quit();
   });
+  app.on('will-quit', () => bubble.destroy());
 }

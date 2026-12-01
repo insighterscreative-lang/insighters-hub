@@ -184,6 +184,10 @@ body.dragging #ghost{display:block}
 .mode.on{border-color:var(--accent);color:var(--text)}
 .mode.on svg{color:var(--accent)}
 .pop .ver{padding:8px 10px 4px;font-size:11px;color:var(--muted)}
+.mi .sw{margin-left:auto;width:30px;height:18px;border-radius:9px;background:#2a303b;position:relative;flex:none;transition:background .15s}
+.mi .sw::after{content:"";position:absolute;top:3px;left:3px;width:12px;height:12px;border-radius:50%;background:#8a93a3;transition:transform .15s,background .15s}
+.mi .sw.on{background:color-mix(in srgb,var(--accent) 45%,#2a303b)}
+.mi .sw.on::after{transform:translateX(12px);background:#fff}
 
 </style>
 </head>
@@ -278,6 +282,7 @@ const OUT_BADGE='<i class="obd"><svg width="9" height="9" viewBox="0 0 24 24" fi
 
 const S={main:null,split:null,ratio:.5,floats:[],geo:{},zs:{},z:10,loaded:new Set(),recent:[],mode:'sidebar'};
 const KEEP_ALIVE=3;
+const ALWAYS_LOADED=['nodo','ads'];
 try{const m=localStorage.getItem('hub_mode');if(m==='dock'||m==='sidebar')S.mode=m;}catch(e){}
 
 const stage=$('#stage'),home=$('#home'),divd=$('#divd'),cover=$('#cover'),cm=$('#cm'),cfg=$('#cfg'),dock=$('#dock'),hot=$('#hot'),extSide=$('#extSide');
@@ -532,7 +537,9 @@ function pruneHiddenApps(){
   if(S.main) keep.add(S.main);
   if(S.split){ S.split.forEach(id=>id&&keep.add(id)); }
   S.floats.forEach(id=>keep.add(id));
-  for(const id of S.recent){if(keep.size>=KEEP_ALIVE)break;if(S.loaded.has(id))keep.add(id);}
+  const base=keep.size;
+  for(const id of S.recent){if(keep.size-base>=KEEP_ALIVE)break;if(S.loaded.has(id)&&!ALWAYS_LOADED.includes(id))keep.add(id);}
+  if(window.electronAPI?.isDesktop)ALWAYS_LOADED.forEach(id=>{if(S.loaded.has(id))keep.add(id);});
   for(const id of [...S.loaded]){
     if(keep.has(id)) continue;
     const w=WIN[id];
@@ -757,9 +764,11 @@ function openCfg(anchor,where){
   cfg.innerHTML=`<div class="ph">Navegación</div><div class="modes">
     <button class="mode ${S.mode==='sidebar'?'on':''}" data-m="sidebar">${svg('side',30,1.5)}Barra lateral</button>
     <button class="mode ${S.mode==='dock'?'on':''}" data-m="dock">${svg('dock',30,1.5)}Dock</button></div>
-    ${window.electronAPI?.isDesktop?`<div class="msep"></div><button class="mi" id="cfgRefresh">${svg('reload',17)}<span>Recargar Hub</span></button>${UPD.ready?`<button class="mi cur" id="cfgUpdate">${svg('power',17)}<span>Reiniciar para actualizar</span></button>`:''}<div class="ver">Versión ${UPD.version||''}</div>`:''}`;
+    ${window.electronAPI?.isDesktop?`<div class="msep"></div><button class="mi tg${HUBSET.bubble?' cur':''}" id="cfgBubble">${svg('chat',17)}<span>Burbuja de notificaciones</span><i class="sw${HUBSET.bubble?' on':''}"></i></button><button class="mi tg${HUBSET.autostart?' cur':''}" id="cfgAuto">${svg('power',17)}<span>Abrir al iniciar Windows</span><i class="sw${HUBSET.autostart?' on':''}"></i></button><div class="msep"></div><button class="mi" id="cfgRefresh">${svg('reload',17)}<span>Recargar Hub</span></button>${UPD.ready?`<button class="mi cur" id="cfgUpdate">${svg('power',17)}<span>Reiniciar para actualizar</span></button>`:''}<div class="ver">Versión ${UPD.version||''}</div>`:''}`;
   cfg.querySelectorAll('.mode').forEach(b=>b.onclick=()=>{setMode(b.dataset.m);closePops();});
   cfg.querySelector('#cfgRefresh')?.addEventListener('click',()=>{closePops();window.electronAPI.reloadHub();});
+  cfg.querySelector('#cfgBubble')?.addEventListener('click',()=>{window.electronAPI.setHubSetting('bubble',!HUBSET.bubble).then(s=>{Object.assign(HUBSET,s);openCfg(anchor,where);});});
+  cfg.querySelector('#cfgAuto')?.addEventListener('click',()=>{window.electronAPI.setHubSetting('autostart',!HUBSET.autostart).then(s=>{Object.assign(HUBSET,s);openCfg(anchor,where);});});
   cfg.querySelector('#cfgUpdate')?.addEventListener('click',()=>{closePops();window.electronAPI.installUpdate();});
   cfg.style.minWidth='260px';
   const r=anchor.getBoundingClientRect();
@@ -850,6 +859,41 @@ document.body.classList.toggle('dock',S.mode==='dock');
 render();placeDock();
 
 const UPD={version:'',ready:false};
+const HUBSET={bubble:true,autostart:true};
+
+/* ---------- notificaciones de las apps hacia la burbuja ---------- */
+function appOfSource(src){
+  let w=src;
+  for(let i=0;i<6&&w;i++){
+    for(const a of APPS){const f=WIN[a.id]&&WIN[a.id].querySelector('iframe');if(f&&f.contentWindow===w)return a.id;}
+    try{if(w===w.parent)break;w=w.parent;}catch(_){break;}
+  }
+  return null;
+}
+function appInFocus(id){return document.hasFocus()&&!document.hidden&&roleOf(id)!=='off';}
+const TITLE_COUNTS={};
+function hubNotify(id,title,body){
+  if(!window.electronAPI?.notify||!id||!title)return;
+  if(appInFocus(id))return;
+  window.electronAPI.notify({app:id,title:String(title),body:String(body||'')});
+}
+addEventListener('message',e=>{
+  const d=e.data;if(!d||typeof d!=='object')return;
+  if(!d.__hubNotify&&!d.__hubTitle&&d.type!=='insighters-notify')return;
+  const id=appOfSource(e.source);if(!id)return;
+  if(d.__hubNotify||d.type==='insighters-notify'){hubNotify(id,d.title,d.body);return;}
+  const m=String(d.title||'').match(/^\s*[\(\[](\d+)\+?[\)\]]/);
+  const n=m?parseInt(m[1],10):0;
+  const prev=TITLE_COUNTS[id]||0;
+  TITLE_COUNTS[id]=n;
+  if(n>prev){const clean=String(d.title).replace(/^\s*[\(\[]\d+\+?[\)\]]\s*/,'');hubNotify(id,n===1?'1 sin leer':n+' sin leer',clean);}
+});
+if(window.electronAPI?.isDesktop){
+  window.electronAPI.sendApps?.(Object.fromEntries(APPS.map(a=>[a.id,{name:a.name,color:a.c,logo:a.logo||''}])));
+  window.electronAPI.onOpenApp?.(id=>{if(APP[id])openApp(id,'main');});
+  window.electronAPI.getHubSettings?.().then(s=>Object.assign(HUBSET,s)).catch(()=>{});
+  setTimeout(()=>{ALWAYS_LOADED.forEach(id=>{if(APP[id]&&!S.loaded.has(id)){ensure(id);}});render();},1500);
+}
 if(window.electronAPI?.isDesktop){
   window.electronAPI.getVersion().then(v=>UPD.version=v).catch(()=>{});
   window.electronAPI.onUpdateReady?.(()=>{UPD.ready=true;});
