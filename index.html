@@ -849,12 +849,26 @@ document.addEventListener('pointermove',e=>{
   dockHover=inside;
   syncDock();
 },{passive:true});
-document.addEventListener('pointerleave',()=>{
-  dockHover=false;
-  syncDock();
-});
+// Si el mouse pasa del dock a una app, el navegador no avisa: se revisa cada poco si sigue encima.
+function hideDockIfAway(x,y){
+  const r=dock.getBoundingClientRect();
+  const over=x>=r.left-6&&x<=r.right+6&&y>=Math.min(0,r.top)-2&&y<=r.bottom+6;
+  if(over)return;
+  dockHover=false;resetMag();dock.classList.remove('show');
+}
+setInterval(()=>{
+  if(S.mode!=='dock'||!dock.classList.contains('show')||popsOpen()||DG)return;
+  if(!S.main&&!S.split&&!S.floats.length)return;
+  if(window.electronAPI?.cursorPoint){window.electronAPI.cursorPoint().then(p=>{if(p&&dock.classList.contains('show')&&!popsOpen()&&!DG)hideDockIfAway(p.x,p.y);}).catch(()=>{});return;}
+  if(dock.matches(':hover')||hot.matches(':hover'))return;
+  dockHover=false;resetMag();dock.classList.remove('show');
+},250);
+// Cuando el mouse pasa a una app o a otro programa, el Hub deja de verlo: se olvida su posición.
+function pointerGone(){window.__hubPointerX=1e6;window.__hubPointerY=1e6;dockHover=false;}
+document.addEventListener('pointerleave',()=>{pointerGone();syncDock();});
+addEventListener('blur',()=>{if(S.mode!=='dock'||popsOpen())return;pointerGone();resetMag();clearTimeout(dockT);dockT=setTimeout(()=>{if(!dockHover&&!popsOpen())dock.classList.remove('show');},150);});
 dock.addEventListener('mouseenter',()=>{dockHover=true;syncDock();});
-dock.addEventListener('mouseleave',()=>{dockHover=false;resetMag();syncDock();});
+dock.addEventListener('mouseleave',e=>{const r=dock.getBoundingClientRect();if(!(e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom))pointerGone();dockHover=false;resetMag();syncDock();});
 dock.addEventListener('mousemove',e=>{
   dock.querySelectorAll('.dk').forEach(d=>{
     const r=d.getBoundingClientRect(),dist=Math.abs(e.clientX-(r.left+r.width/2));

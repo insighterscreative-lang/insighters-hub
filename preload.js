@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onUpdateReady: (callback) => ipcRenderer.on('update-ready', () => callback()),
   installUpdate: () => ipcRenderer.invoke('install-update'),
   checkUpdate: () => ipcRenderer.invoke('check-update'),
+  cursorPoint: () => ipcRenderer.invoke('cursor-point'),
   getUpdateState: () => ipcRenderer.invoke('update-state'),
   onUpdateState: (callback) => ipcRenderer.on('update-state', (_event, state) => callback(state)),
   setHeaderState: (state) => ipcRenderer.send('ext-header-state', state),

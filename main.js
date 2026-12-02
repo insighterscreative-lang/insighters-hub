@@ -604,6 +604,14 @@ ipcMain.handle('reload-hub', () => {
 
 ipcMain.handle('app-version', () => app.getVersion());
 
+// Posición real del mouse dentro de la ventana del Hub (sirve aunque esté encima de una app).
+ipcMain.handle('cursor-point', () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return null;
+  const p = screen.getCursorScreenPoint();
+  const cb = mainWindow.getContentBounds();
+  return { x: p.x - cb.x, y: p.y - cb.y };
+});
+
 function showHub(appId) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
