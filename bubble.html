@@ -31,6 +31,15 @@ svg{display:block;flex:none}
 .ib{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:var(--muted);transition:background .15s,color .15s}
 .ib:hover{background:var(--panel2);color:var(--text)}
 .ib.quit:hover{background:#3a1d22;color:#ff8a8a}
+.tabs{display:flex;gap:6px;padding:8px;border-bottom:1px solid var(--line);flex:none}
+.tabs:empty{display:none}
+.tab{flex:1 1 0;min-width:0;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;gap:7px;padding:0 8px;color:var(--muted);font-size:12px;font-weight:600;transition:background .15s,color .15s}
+.tab:hover{background:var(--panel2);color:var(--text)}
+.tab.on{background:var(--panel2);color:var(--text);box-shadow:inset 0 0 0 1px #343b48}
+.tab .lg{width:20px;height:20px;border-radius:6px;font-size:11px}
+.tab .lg img{width:20px;height:20px}
+.tab .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tab .n{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--badge);color:#fff;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
 .items{flex:1;overflow-y:auto;padding:6px}
 .items::-webkit-scrollbar{width:8px}.items::-webkit-scrollbar-thumb{background:#2a303b;border-radius:8px}
 .it{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;padding:10px;border-radius:12px;transition:background .15s}
@@ -62,11 +71,12 @@ svg{display:block;flex:none}
     <div class="lh">
       <span class="t">Notificaciones</span>
       <button class="ib" data-a="hub" title="Abrir Hub"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></button>
-      <button class="ib" data-a="read" title="Marcar todo como leído"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12.5l4.5 4.5L17 7"/><path d="M12 16l1 1L22.5 7"/></svg></button>
-      <button class="ib" data-a="clear" title="Borrar todo"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/></svg></button>
+      <button class="ib" data-a="read" title="Marcar como leídas"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12.5l4.5 4.5L17 7"/><path d="M12 16l1 1L22.5 7"/></svg></button>
+      <button class="ib" data-a="clear" title="Borrar estas notificaciones"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/></svg></button>
       <button class="ib" data-a="hide" title="Ocultar burbuja"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.5 10.5 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-3 3.9M6.4 6.4A17 17 0 0 0 2.5 12s3.5 7 9.5 7a9.7 9.7 0 0 0 4.2-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg></button>
       <button class="ib quit" data-a="quit" title="Salir del Hub"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v8"/><path d="M6.4 7.2a8 8 0 1 0 11.2 0"/></svg></button>
     </div>
+    <div class="tabs" id="tabs"></div>
     <div class="items" id="items"></div>
     <div class="lf">Powered by<b>Insighters</b></div>
   </div>
@@ -80,6 +90,8 @@ const count = document.getElementById('count');
 const toast = document.getElementById('toast');
 const list = document.getElementById('list');
 const itemsBox = document.getElementById('items');
+const tabsBox = document.getElementById('tabs');
+let tab = null, shownTab = null;
 let state = { items: [], apps: {}, anchor: { right: true, bottom: true }, mode: 'collapsed' };
 let toastTimer = null;
 
@@ -119,16 +131,46 @@ function renderCount() {
   count.textContent = n > 99 ? '99+' : String(n);
   count.classList.toggle('on', n > 0);
 }
+// Una pestaña por app, para que las de una app no entierren a las de otra.
+function groups() {
+  const g = [];
+  state.items.forEach(n => { let x = g.find(q => q.app === n.app); if (!x) g.push(x = { app: n.app, unread: 0, ts: n.ts }); if (!n.read) x.unread++; });
+  return g;
+}
+function pickTab(g) {
+  if (tab && g.some(x => x.app === tab)) return tab;
+  return (g.find(x => x.unread) || g[0] || {}).app || null;
+}
+function renderTabs(g) {
+  tabsBox.innerHTML = '';
+  if (g.length < 2) return;
+  const names = g.length <= 3;
+  g.forEach(x => {
+    const a = state.apps[x.app] || {};
+    const b = document.createElement('button');
+    b.className = 'tab' + (x.app === tab ? ' on' : '');
+    b.title = a.name || x.app;
+    b.innerHTML = logo(x.app) + (names ? `<span class="nm">${esc(a.name || x.app)}</span>` : '') + (x.unread ? `<span class="n">${x.unread > 99 ? '99+' : x.unread}</span>` : '');
+    b.addEventListener('click', () => { tab = x.app; renderList(); });
+    tabsBox.appendChild(b);
+  });
+}
 function renderList() {
+  const g = groups();
+  tab = pickTab(g);
+  renderTabs(g);
   if (!state.items.length) { itemsBox.innerHTML = '<div class="empty">Sin notificaciones</div>'; return; }
+  const y = tab === shownTab ? itemsBox.scrollTop : 0;
+  shownTab = tab;
   itemsBox.innerHTML = '';
-  state.items.forEach(n => {
+  state.items.filter(n => !tab || n.app === tab).forEach(n => {
     const b = document.createElement('button');
     b.className = 'it' + (n.read ? '' : ' unread');
     b.innerHTML = itemHtml(n);
     b.addEventListener('click', () => { api.bubbleOpen(n.app, n.id); setMode('collapsed'); });
     itemsBox.appendChild(b);
   });
+  itemsBox.scrollTop = y;
 }
 function setMode(mode) {
   state.mode = mode;
@@ -179,15 +221,15 @@ bubble.addEventListener('pointerup', e => {
   try { bubble.releasePointerCapture(e.pointerId); } catch (_) {}
   if (moved) { api.bubbleDrag('end'); return; }
   if (state.mode === 'list') setMode('collapsed');
-  else { renderList(); setMode('list'); }
+  else { tab = null; renderList(); setMode('list'); }
 });
 bubble.addEventListener('dblclick', () => api.bubbleOpen());
 
 document.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', () => {
   const a = b.dataset.a;
   if (a === 'hub') { api.bubbleOpen(); setMode('collapsed'); }
-  else if (a === 'read') api.bubbleAction('read');
-  else if (a === 'clear') api.bubbleAction('clear');
+  else if (a === 'read') api.bubbleAction(tab ? 'read:' + tab : 'read');
+  else if (a === 'clear') api.bubbleAction(tab ? 'clear:' + tab : 'clear');
   else if (a === 'hide') { setMode('collapsed'); api.bubbleAction('hide'); }
   else if (a === 'quit') api.bubbleAction('quit');
 }));

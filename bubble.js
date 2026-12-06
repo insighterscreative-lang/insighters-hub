@@ -78,7 +78,7 @@ function unread() { return items.filter(i => !i.read).length; }
 function create(opts) {
   hooks = Object.assign(hooks, opts || {});
   settings = Object.assign(settings, readJson('hub-settings.json', {}));
-  items = readJson('notifications.json', []).slice(0, MAX_ITEMS);
+  items = readJson('notifications.json', []).slice(0, MAX_ITEMS * 10);
   if (settings.bubblePos) pos = clampPos(settings.bubblePos);
   if (!pos) {
     const wa = screen.getPrimaryDisplay().workArea;
@@ -132,7 +132,9 @@ function add(n) {
   if (last && last.app === n.app && last.title === n.title && last.body === n.body && Date.now() - last.ts < 4000) return;
   const item = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), app: String(n.app), title: String(n.title).slice(0, 160), body: String(n.body || '').slice(0, 300), ts: Date.now(), read: false };
   items.unshift(item);
-  if (items.length > MAX_ITEMS) items.length = MAX_ITEMS;
+  // Tope por app: si llegan muchas de una, no borran las de otra.
+  const perApp = {};
+  items = items.filter(i => (perApp[i.app] = (perApp[i.app] || 0) + 1) <= MAX_ITEMS);
   saveItems();
   sendState();
   if (win && !win.isDestroyed() && settings.bubble !== false) {
@@ -173,8 +175,9 @@ function drag(stage, dx, dy) {
 }
 
 function action(type) {
-  if (type === 'read') markRead();
-  else if (type === 'clear') { items = []; saveItems(); sendState(); }
+  const [kind, app] = String(type || '').split(':');
+  if (kind === 'read') markRead(app || undefined);
+  else if (kind === 'clear') { items = app ? items.filter(i => i.app !== app) : []; saveItems(); sendState(); }
   else if (type === 'hide') setVisible(false);
   else if (type === 'quit') hooks.quit();
 }
