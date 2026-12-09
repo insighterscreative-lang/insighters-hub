@@ -557,12 +557,12 @@ EXT.forEach(x=>{
   const b=document.createElement('button');
   b.className='it';b.style.setProperty('--c',x.c);
   b.innerHTML=`<span class="ic">${mark(x,30,8)}${x.out?OUT_BADGE:''}</span><span class="lb">${x.name}</span>`;
-  b.onclick=()=>openExt(x);b.oncontextmenu=e=>menuExt(e,x);
+  b.dataset.ext=x.id;b.onclick=()=>openExt(x);b.oncontextmenu=e=>menuExt(e,x);
   $('#sbExt').appendChild(b);
   const t=document.createElement('button');
   t.className='tile';t.style.setProperty('--c',x.c);
   t.innerHTML=`<span class="ti hl">${mark(x,56,16)}${x.out?OUT_BADGE:''}</span><span class="tl">${x.name}</span>`;
-  t.onclick=()=>openExt(x);t.oncontextmenu=e=>menuExt(e,x);
+  t.dataset.ext=x.id;t.onclick=()=>openExt(x);t.oncontextmenu=e=>menuExt(e,x);
   $('#tiles2').appendChild(t);
 });
 
@@ -578,7 +578,7 @@ function buildDock(){
   dock.insertAdjacentHTML('beforeend','<i class="dsep"></i><i class="dbr"></i>');
   EXT.forEach(x=>{
     const d=mk('ext hl',`${mark(x,52,14)}${x.out?OUT_BADGE:''}<span class="tt">${x.name}</span>`,x.c);
-    d.onclick=()=>openExt(x);d.oncontextmenu=e=>menuExt(e,x);
+    d.dataset.ext=x.id;d.onclick=()=>openExt(x);d.oncontextmenu=e=>menuExt(e,x);
   });
   dock.insertAdjacentHTML('beforeend','<i class="dsep"></i>');
   const g=mk('',svg('gear',22)+'<span class="tt">Navegación</span>');g.onclick=e=>openCfg(e.currentTarget);
@@ -880,7 +880,7 @@ let lastHubPointer=0,extResizeOn=false,extResizeEnd=0;
 // Mientras se jala el borde del panel (y un momento después) no se cierra solo.
 const extResizeBusy=()=>extResizeOn||Date.now()-extResizeEnd<800;
 window.electronAPI?.onExternalPanelResizing?.(on=>{extResizeOn=!!on;if(!on)extResizeEnd=Date.now();});
-addEventListener('pointerdown',e=>{lastHubPointer=Date.now();if(extResizeBusy())return;if(EXT_SIDE.id&&EXT_SIDE.visible&&!EXT_SIDE.pinned&&!e.target.closest('#extSide')&&!e.target.closest('.pop'))hideExtSide();},true);
+addEventListener('pointerdown',e=>{lastHubPointer=Date.now();if(extResizeBusy())return;if(e.target.closest('[data-ext]'))return;if(EXT_SIDE.id&&EXT_SIDE.visible&&!EXT_SIDE.pinned&&!e.target.closest('#extSide')&&!e.target.closest('.pop'))hideExtSide();},true);
 function hideIfClickedApp(){
   setTimeout(()=>{
     if(extResizeBusy())return;
