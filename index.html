@@ -146,6 +146,19 @@ body.dock #hot{display:block}
 body.dock #dock{display:flex}
 #dock.show{transform:translate(-50%,0)}
 #dock .dsep{width:1px;height:36px;background:var(--line);align-self:center;margin:0 2px}
+/* Barra adaptable: placeDock() fija el tamaño y pasa a dos filas si no entra */
+#dock{--dk:52px;--dg:8px;height:auto;gap:var(--dg);padding:8px;flex-wrap:nowrap;justify-content:center;width:max-content;max-width:none}
+#dock.two{flex-wrap:wrap}
+#dock .dsep{height:calc(var(--dk)*.7)}
+#dock .dbr{display:none;flex-basis:100%;height:0}
+#dock.two .dbr{display:block}
+#dock.two .dsep{display:none}
+#dock .dk{width:var(--dk);height:var(--dk);border-radius:calc(var(--dk)*.27)}
+#dock .dk img.lg{width:var(--dk);height:var(--dk);border-radius:calc(var(--dk)*.27) !important}
+#dock .dk.ext img.lg{padding:calc(var(--dk)*.17)}
+#dock .dk>span[style]{width:var(--dk) !important;height:var(--dk) !important;border-radius:calc(var(--dk)*.27) !important;font-size:calc(var(--dk)*.42) !important}
+#dock .dk>svg,#dock .dk>span:first-child>svg{width:calc(var(--dk)*.44);height:calc(var(--dk)*.44)}
+#dock .dk .obd{width:calc(var(--dk)*.34);height:calc(var(--dk)*.34)}
 .dk{position:relative;width:52px;height:52px;border-radius:14px;display:grid;place-items:center;color:var(--c,var(--text));background:color-mix(in srgb,var(--c,#8a93a3) 14%,var(--panel2));transform-origin:top center;transition:transform .09s ease-out}
 .dk .dot{position:absolute;top:-6px;left:50%;width:4px;height:4px;border-radius:50%;background:var(--c,var(--text));transform:translateX(-50%);opacity:0}
 .dk.live .dot{opacity:1}
@@ -394,10 +407,29 @@ function setExtVisible(v){
   });
   placeDock();
 }
+// Ajusta la barra al espacio libre: achica los íconos y, si aun así no entra, la parte en dos filas.
+let DOCK_MAG=.42;
 function placeDock(){
   const free=EXT_SIDE.visible?EXT_SIDE.w:0;
+  const avail=innerWidth-free-32;
   dock.style.left=Math.round(free+(innerWidth-free)/2)+'px';
+  const items=dock.querySelectorAll('.dk').length,seps=dock.querySelectorAll('.dsep').length;
+  const row=(n,s,g,sp)=>n*s+(n+sp-1)*g+sp*5+18;
+  let size=52,two=false;
+  for(;size>=40;size-=2){if(row(items,size,Math.round(size*.15),seps)<=avail)break;}
+  if(size<40){
+    two=true;
+    const per=Math.max(...[...dock.children].reduce((acc,el)=>{if(el.classList.contains('dbr'))acc.push(0);else if(el.classList.contains('dk'))acc[acc.length-1]++;return acc;},[0]));
+    for(size=52;size>34;size-=2){if(row(per,size,Math.round(size*.15),0)<=avail)break;}
+  }
+  dock.classList.toggle('two',two);
+  if(two){const per=Math.max(...[...dock.children].reduce((acc,el)=>{if(el.classList.contains('dbr'))acc.push(0);else if(el.classList.contains('dk'))acc[acc.length-1]++;return acc;},[0]));const g=Math.max(5,Math.round(size*.15));dock.style.width=(per*size+(per-1)*g+18)+'px';}
+  else dock.style.width='';
+  dock.style.setProperty('--dk',size+'px');
+  dock.style.setProperty('--dg',Math.max(5,Math.round(size*.15))+'px');
+  DOCK_MAG=two?.14:.42*size/52;
 }
+addEventListener('resize',placeDock);
 try{EXT_SIDE.pinned=localStorage.getItem('hub_ext_pinned')==='1';EXT_SIDE.w=Math.max(360,Math.min(4000,+localStorage.getItem('hub_ext_width')||460));}catch(e){}
 function extBaseOffset(){if(document.body.classList.contains('empty'))return 0;return document.body.classList.contains('dock')?0:64;}
 let extLayoutTimer=null;
@@ -537,7 +569,7 @@ function buildDock(){
     const d=mk('app'+(a.logo?' hl':''),`${a.logo?mark(a,52,14):svg(a.ic,24)}<i class="dot"></i><span class="tt">${a.name}</span>`,a.c);
     d.dataset.id=a.id;d.onclick=()=>openApp(a.id,'main');d.oncontextmenu=e=>menu(e,a.id);
   });
-  dock.insertAdjacentHTML('beforeend','<i class="dsep"></i>');
+  dock.insertAdjacentHTML('beforeend','<i class="dsep"></i><i class="dbr"></i>');
   EXT.forEach(x=>{
     const d=mk('ext hl',`${mark(x,52,14)}${x.out?OUT_BADGE:''}<span class="tt">${x.name}</span>`,x.c);
     d.onclick=()=>openExt(x);d.oncontextmenu=e=>menuExt(e,x);
@@ -908,7 +940,7 @@ dock.addEventListener('mouseleave',e=>{const r=dock.getBoundingClientRect();if(!
 dock.addEventListener('mousemove',e=>{
   dock.querySelectorAll('.dk').forEach(d=>{
     const r=d.getBoundingClientRect(),dist=Math.abs(e.clientX-(r.left+r.width/2));
-    d.style.transform=`scale(${1+.42*Math.max(0,1-dist/120)})`;
+    d.style.transform=`scale(${1+DOCK_MAG*Math.max(0,1-dist/(r.width*2.3))})`;
   });
 });
 function resetMag(){dock.querySelectorAll('.dk').forEach(d=>d.style.transform='');}
