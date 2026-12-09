@@ -31,6 +31,7 @@ const SIGNATURES = {
 const GWL_EXSTYLE = -20;
 const GWLP_HWNDPARENT = -8;
 const WS_EX_APPWINDOW = 0x40000;
+const WS_EX_TOOLWINDOW = 0x80;
 const SW_HIDE = 0;
 const SW_SHOWNOACTIVATE = 4;
 const SWP_NOZORDER = 0x0004;
@@ -172,11 +173,20 @@ function disableTransitions(hwnd) {
   try { api.DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, [1], 4); } catch (_) {}
 }
 
+// Ventana de herramienta: no aparece en Alt+Tab ni en la barra de tareas.
+function hideFromSwitcher(hwnd) {
+  if (!loadApi() || !hwnd) return;
+  try {
+    const ex = toNumber(api.GetWindowLongPtrW(hwnd, GWL_EXSTYLE));
+    const want = (ex & ~WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW;
+    if (want !== ex) api.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, want);
+  } catch (_) {}
+}
+
 function adopt(hwnd, ownerHwnd) {
   disableTransitions(hwnd);
   api.ShowWindow(hwnd, SW_HIDE);
-  const ex = toNumber(api.GetWindowLongPtrW(hwnd, GWL_EXSTYLE));
-  api.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex & ~WS_EX_APPWINDOW);
+  hideFromSwitcher(hwnd);
   api.SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, ownerHwnd);
 }
 
@@ -226,6 +236,7 @@ function applyRegion(state) {
 
 // Chrome quita el recorte cuando reacomoda su ventana; si pasa, se vuelve a aplicar.
 function ensureRegion(state) {
+  if (api && state && state.hwnd) hideFromSwitcher(state.hwnd);
   if (!api || state.parked || !state.clip || !isAlive(state.hwnd) || !api.IsWindowVisible(state.hwnd)) return;
   const probe = api.CreateRectRgn(0, 0, 0, 0);
   const kind = api.GetWindowRgn(state.hwnd, probe);
