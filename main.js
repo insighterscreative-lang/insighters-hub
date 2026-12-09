@@ -24,6 +24,7 @@ const PANEL_HEADER_HEIGHT = 44;
 const PANEL_MIN_HEIGHT = 120;
 let panelOffset = 0;
 let resizingExternalPanel = false;
+let resizeEndedAt = 0;
 let panelResizer = null;
 let updateReady = false;
 let updateState = { status: 'idle', percent: 0, version: '' };
@@ -499,6 +500,8 @@ function createMainWindow() {
 
   mainWindow.webContents.on('focus', () => {
     const panel = activePanelId ? panels.get(activePanelId) : null;
+    // Agarrar el borde del panel no cuenta como clic afuera.
+    if (resizingExternalPanel || Date.now() - resizeEndedAt < 800) return;
     if (panel && panel.visible) sendToHub('hub-focused', true);
   });
 
@@ -545,6 +548,7 @@ ipcMain.handle('set-external-panel-width', (_event, width) => ({ ok: true, width
 ipcMain.handle('start-external-panel-resize', () => {
   if (!activePanelId || !panels.has(activePanelId)) return { ok: false };
   resizingExternalPanel = true;
+  sendToHub('external-panel-resizing', true);
   return { ok: true, width: panels.get(activePanelId).width };
 });
 
@@ -558,6 +562,8 @@ ipcMain.handle('resize-external-panel-by', (_event, delta) => {
 
 ipcMain.handle('end-external-panel-resize', () => {
   resizingExternalPanel = false;
+  resizeEndedAt = Date.now();
+  sendToHub('external-panel-resizing', false);
   syncPanelResizer();
   sendPanelState();
   return { ok: true };

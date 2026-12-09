@@ -876,12 +876,16 @@ function setMode(m){
 }
 addEventListener('pointerdown',e=>{if(!e.target.closest('.pop'))closePops();},true);
 // Click outside a non-pinned external panel hides it but keeps its session alive.
-let lastHubPointer=0;
-addEventListener('pointerdown',e=>{lastHubPointer=Date.now();if(EXT_SIDE.id&&EXT_SIDE.visible&&!EXT_SIDE.pinned&&!e.target.closest('#extSide')&&!e.target.closest('.pop'))hideExtSide();},true);
+let lastHubPointer=0,extResizeOn=false,extResizeEnd=0;
+// Mientras se jala el borde del panel (y un momento después) no se cierra solo.
+const extResizeBusy=()=>extResizeOn||Date.now()-extResizeEnd<800;
+window.electronAPI?.onExternalPanelResizing?.(on=>{extResizeOn=!!on;if(!on)extResizeEnd=Date.now();});
+addEventListener('pointerdown',e=>{lastHubPointer=Date.now();if(extResizeBusy())return;if(EXT_SIDE.id&&EXT_SIDE.visible&&!EXT_SIDE.pinned&&!e.target.closest('#extSide')&&!e.target.closest('.pop'))hideExtSide();},true);
 function hideIfClickedApp(){
   setTimeout(()=>{
+    if(extResizeBusy())return;
     if(EXT_SIDE.id&&EXT_SIDE.visible&&!EXT_SIDE.pinned&&!EXT_SIDE.suspended&&Date.now()-lastHubPointer>400)hideExtSide();
-  },120);
+  },250);
 }
 window.electronAPI?.onHubFocused?.(hideIfClickedApp);
 addEventListener('blur',()=>{setTimeout(()=>{if(document.activeElement&&document.activeElement.tagName==='IFRAME')hideIfClickedApp();},0);});
