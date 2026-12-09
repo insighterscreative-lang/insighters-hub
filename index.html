@@ -482,7 +482,8 @@ function hideExtSide(){
 }
 function closeExtSide(){const id=EXT_SIDE.id;setExtVisible(false);extSide.classList.remove('open');extSide.setAttribute('aria-hidden','true');EXT_SIDE.id=null;EXT_SIDE.tabs=[];document.body.classList.remove('extPinned');if(window.electronAPI?.isDesktop&&id)window.electronAPI.closeExternalPanel(id);renderExtTabs();render();}
 function setExtPinned(v){EXT_SIDE.pinned=!!v;setTimeout(pushHeaderState,0);try{localStorage.setItem('hub_ext_pinned',EXT_SIDE.pinned?'1':'0');}catch(e){}extSide.querySelector('.esPin').classList.toggle('on',EXT_SIDE.pinned);extSide.querySelector('.esPin').title=EXT_SIDE.pinned?'Desfijar panel':'Fijar panel';syncExternalLayout();render();}
-function openExtSide(x){EXT_SIDE.id=x.id;setExtVisible(true);if(!EXT_SIDE.tabs.some(t=>t.id===x.id))EXT_SIDE.tabs.push({id:x.id,title:x.name});extSide.classList.add('open');extSide.setAttribute('aria-hidden','false');extSide.querySelector('.esPin').classList.toggle('on',EXT_SIDE.pinned);extSide.querySelector('.esPin').title=EXT_SIDE.pinned?'Desfijar panel':'Fijar panel';renderExtTabs();syncExternalLayout();if(window.electronAPI?.isDesktop)window.electronAPI.openExternalPanel({id:x.id,url:x.url,title:x.name,mode:x.out?'chrome':undefined}).then(r=>{if(r&&r.fallback)extFailed(x.id);}).catch(()=>{});render();}
+var extOpenedAt=0;
+function openExtSide(x){extOpenedAt=Date.now();EXT_SIDE.id=x.id;setExtVisible(true);if(!EXT_SIDE.tabs.some(t=>t.id===x.id))EXT_SIDE.tabs.push({id:x.id,title:x.name});extSide.classList.add('open');extSide.setAttribute('aria-hidden','false');extSide.querySelector('.esPin').classList.toggle('on',EXT_SIDE.pinned);extSide.querySelector('.esPin').title=EXT_SIDE.pinned?'Desfijar panel':'Fijar panel';renderExtTabs();syncExternalLayout();if(window.electronAPI?.isDesktop)window.electronAPI.openExternalPanel({id:x.id,url:x.url,title:x.name,mode:x.out?'chrome':undefined}).then(r=>{if(r&&r.fallback)extFailed(x.id);}).catch(()=>{});render();}
 function extFailed(id){
   const x=EXT.find(q=>q.id===id);
   EXT_SIDE.tabs=EXT_SIDE.tabs.filter(t=>t.id!==id);
@@ -878,7 +879,7 @@ addEventListener('pointerdown',e=>{if(!e.target.closest('.pop'))closePops();},tr
 // Click outside a non-pinned external panel hides it but keeps its session alive.
 let lastHubPointer=0,extResizeOn=false,extResizeEnd=0;
 // Mientras se jala el borde del panel (y un momento después) no se cierra solo.
-const extResizeBusy=()=>extResizeOn||Date.now()-extResizeEnd<800;
+const extResizeBusy=()=>extResizeOn||Date.now()-extResizeEnd<800||Date.now()-extOpenedAt<2500;
 window.electronAPI?.onExternalPanelResizing?.(on=>{extResizeOn=!!on;if(!on)extResizeEnd=Date.now();});
 addEventListener('pointerdown',e=>{lastHubPointer=Date.now();if(extResizeBusy())return;if(e.target.closest('[data-ext]'))return;if(EXT_SIDE.id&&EXT_SIDE.visible&&!EXT_SIDE.pinned&&!e.target.closest('#extSide')&&!e.target.closest('.pop'))hideExtSide();},true);
 function hideIfClickedApp(){

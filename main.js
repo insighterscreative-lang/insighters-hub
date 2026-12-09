@@ -25,6 +25,15 @@ const PANEL_MIN_HEIGHT = 120;
 let panelOffset = 0;
 let resizingExternalPanel = false;
 let resizeEndedAt = 0;
+let panelOpenedAt = 0;
+// Registro corto de aperturas y cierres de paneles, para diagnosticar desde la carpeta del Hub.
+function hubLog(...parts) {
+  try {
+    const f = path.join(app.getPath('userData'), 'hub-debug.log');
+    try { if (fs.statSync(f).size > 200000) fs.writeFileSync(f, ''); } catch (_) {}
+    fs.appendFileSync(f, new Date().toISOString() + ' ' + parts.map(p => typeof p === 'string' ? p : JSON.stringify(p)).join(' ') + '\n');
+  } catch (_) {}
+}
 let panelResizer = null;
 let updateReady = false;
 let updateState = { status: 'idle', percent: 0, version: '' };
@@ -251,15 +260,19 @@ function escapeRegExp(text) {
 function createChromePanel({ id, url, title }) {
   const existing = panels.get(id);
   if (existing && existing.kind === 'chrome') { activatePanel(id); return existing; }
-  const panel = { id, url, title: title || id, kind: 'chrome', state: { hwnd: 0 }, pending: true, width: DEFAULT_PANEL_WIDTH, visible: false };
+  const panel = { id, url, title: title || id, kind: 'chrome', state: { hwnd: 0 }, pending: true, openedAt: Date.now(), width: DEFAULT_PANEL_WIDTH, visible: false };
   const current = activePanelId ? panels.get(activePanelId) : null;
   if (current) panel.width = current.width;
   panels.set(id, panel);
+  panelOpenedAt = Date.now();
+  hubLog('chrome-open', id, url);
   activatePanel(id);
   const t = chromeTarget(panel);
   chromeWindow.open(url, new RegExp(escapeRegExp(title || id), 'i'), t.rect).then(hwnd => {
     if (panels.get(id) !== panel) { if (hwnd) chromeWindow.close({ hwnd }); return; }
     panel.pending = false;
+    panelOpenedAt = Date.now();
+    hubLog('chrome-found', id, hwnd ? 'ok' : 'not-found', Date.now() - panel.openedAt + 'ms');
     if (!hwnd) {
       closePanel(id);
       sendToHub('external-panel-failed', { id, url });
@@ -269,7 +282,8 @@ function createChromePanel({ id, url, title }) {
     chromeWindow.adopt(hwnd, ownerHandle());
     if (panel.visible) showChrome(panel, true);
     else chromeWindow.hide(panel.state);
-  }).catch(() => {
+  }).catch((err) => {
+    hubLog('chrome-error', id, String(err && err.message || err));
     if (panels.get(id) !== panel) return;
     closePanel(id);
     sendToHub('external-panel-failed', { id, url });
@@ -280,7 +294,7 @@ function createChromePanel({ id, url, title }) {
 function watchChromePanels() {
   for (const panel of [...panels.values()]) {
     if (panel.kind !== 'chrome' || panel.pending) continue;
-    if (!chromeWindow.isAlive(panel.state.hwnd)) { closePanel(panel.id); continue; }
+    if (!chromeWindow.isAlive(panel.state.hwnd)) { hubLog('chrome-gone', panel.id); closePanel(panel.id); continue; }
     if (panel.visible) chromeWindow.ensureRegion(panel.state);
     if (panel.visible && panel.id === activePanelId && extHeader && !extHeader.isDestroyed() && extHeader.isVisible()) {
       chromeWindow.placeBelow(panel.state.hwnd, windowHandle(extHeader));
@@ -400,6 +414,7 @@ function createPanel({ id, url, title }) {
 }
 
 function hidePanel(id) {
+  hubLog('hide', id);
   const panel = panels.get(id);
   if (!panel || !mainWindow || mainWindow.isDestroyed()) return false;
   panel.visible = false;
@@ -409,6 +424,7 @@ function hidePanel(id) {
 }
 
 function closePanel(id) {
+  hubLog('close', id);
   const panel = panels.get(id);
   if (!panel) return;
   panel.visible = false;
@@ -502,6 +518,8 @@ function createMainWindow() {
     const panel = activePanelId ? panels.get(activePanelId) : null;
     // Agarrar el borde del panel no cuenta como clic afuera.
     if (resizingExternalPanel || Date.now() - resizeEndedAt < 800) return;
+    // Al abrir o pegar una ventana de Chrome, Windows mueve el foco solo: eso no es un clic afuera.
+    if (Date.now() - panelOpenedAt < 2500 || [...panels.values()].some(p => p.pending)) return;
     if (panel && panel.visible) sendToHub('hub-focused', true);
   });
 
