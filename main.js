@@ -194,7 +194,9 @@ function setPanelBounds(panel) {
     }
   } else {
     if (!panel.view || panel.view.webContents.isDestroyed()) return;
-    panel.view.setBounds(panelDipRect(panel));
+    const r = panelDipRect(panel);
+    panel.view.setBounds(r);
+    autoZoom(panel.view, r.width);
   }
   if (panel === panels.get(activePanelId)) syncPanelResizer();
 }
@@ -311,6 +313,17 @@ function panelUrlOf(view) {
   return '';
 }
 
+// Zoom automático: con el panel angosto la página se ve un poco más pequeña para que entre completa.
+function zoomForWidth(w) { return w < 550 ? 0.8 : w < 700 ? 0.9 : 1; }
+function autoZoom(view, width) {
+  try {
+    if (!view || view.webContents.isDestroyed()) return;
+    if (width) view.__hubW = width;
+    const z = zoomForWidth(view.__hubW || 9999);
+    if (Math.abs(view.webContents.getZoomFactor() - z) > 0.001) view.webContents.setZoomFactor(z);
+  } catch (_) {}
+}
+
 function createPanel({ id, url, title }) {
   const existing = panels.get(id);
   if (existing && existing.view && !existing.view.webContents.isDestroyed()) {
@@ -327,6 +340,7 @@ function createPanel({ id, url, title }) {
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, partition: EXTERNAL_PARTITION }
   });
   view.webContents.setUserAgent(realChromeUserAgent());
+  ['did-finish-load', 'did-navigate', 'did-navigate-in-page'].forEach(ev => view.webContents.on(ev, () => autoZoom(view)));
   // Enlaces del mismo sitio se abren dentro del panel; los inicios de sesión en ventana aparte; el resto en el navegador.
   view.webContents.setWindowOpenHandler(({ url, disposition }) => {
     const popup = {
