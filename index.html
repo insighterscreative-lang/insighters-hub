@@ -363,7 +363,7 @@ function placeDock(){
   const free=EXT_SIDE.visible?EXT_SIDE.w:0;
   dock.style.left=Math.round(free+(innerWidth-free)/2)+'px';
 }
-try{EXT_SIDE.pinned=localStorage.getItem('hub_ext_pinned')==='1';EXT_SIDE.w=Math.max(360,Math.min(720,+localStorage.getItem('hub_ext_width')||460));}catch(e){}
+try{EXT_SIDE.pinned=localStorage.getItem('hub_ext_pinned')==='1';EXT_SIDE.w=Math.max(360,Math.min(4000,+localStorage.getItem('hub_ext_width')||460));}catch(e){}
 function extBaseOffset(){if(document.body.classList.contains('empty'))return 0;return document.body.classList.contains('dock')?0:64;}
 let extLayoutTimer=null;
 let lastSentExtOffset=null;
@@ -419,11 +419,11 @@ function extFailed(id){
 }
 window.electronAPI?.onExternalPanelFailed?.(p=>{if(p&&p.id)extFailed(p.id);});
 let extResizeT=null;
-window.electronAPI?.onExternalPanelWidth?.(w=>{document.body.classList.add('extResizing');clearTimeout(extResizeT);extResizeT=setTimeout(()=>document.body.classList.remove('extResizing'),220);EXT_SIDE.w=Math.max(360,Math.min(720,Number(w)||460));document.documentElement.style.setProperty('--extw',EXT_SIDE.w+'px');try{localStorage.setItem('hub_ext_width',String(EXT_SIDE.w));}catch(e){}placeDock();});
+window.electronAPI?.onExternalPanelWidth?.(w=>{document.body.classList.add('extResizing');clearTimeout(extResizeT);extResizeT=setTimeout(()=>document.body.classList.remove('extResizing'),220);EXT_SIDE.w=Math.max(360,Math.min(4000,Number(w)||460));document.documentElement.style.setProperty('--extw',EXT_SIDE.w+'px');try{localStorage.setItem('hub_ext_width',String(EXT_SIDE.w));}catch(e){}placeDock();});
 if(window.electronAPI?.onExternalPanelState){window.electronAPI.onExternalPanelState(state=>{
   EXT_SIDE.tabs=Array.isArray(state.tabs)?state.tabs.map(t=>({id:t.id,title:t.title})):EXT_SIDE.tabs;
   const selectedId=state.selectedId||state.activeId||null;
-  if(state.width) EXT_SIDE.w=Math.max(360,Math.min(720,Number(state.width)||460));
+  if(state.width) EXT_SIDE.w=Math.max(360,Math.min(4000,Number(state.width)||460));
   if(selectedId) EXT_SIDE.id=selectedId;
   else if(!state.open) EXT_SIDE.id=null;
   const visible=!!state.open&&!!state.activeId;

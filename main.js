@@ -14,7 +14,12 @@ let activePanelId = null;
 
 const DEFAULT_PANEL_WIDTH = 460;
 const MIN_PANEL_WIDTH = 360;
-const MAX_PANEL_WIDTH = 720;
+// El panel puede crecer hasta dejar este espacio libre para las apps del Hub.
+const HUB_MIN_SPACE = 320;
+function maxPanelWidth() {
+  const { width: cw } = contentSize();
+  return Math.max(MIN_PANEL_WIDTH, Math.round(cw - Math.max(0, panelOffset) - HUB_MIN_SPACE));
+}
 const PANEL_HEADER_HEIGHT = 44;
 const PANEL_MIN_HEIGHT = 120;
 let panelOffset = 0;
@@ -82,7 +87,7 @@ function panelDipRect(panel) {
   const { width: cw, height: ch } = contentSize();
   const x = Math.max(0, Math.min(panelOffset, Math.max(0, cw - MIN_PANEL_WIDTH)));
   const available = Math.max(MIN_PANEL_WIDTH, cw - x);
-  const width = Math.max(MIN_PANEL_WIDTH, Math.min(panel.width || DEFAULT_PANEL_WIDTH, MAX_PANEL_WIDTH, available));
+  const width = Math.max(MIN_PANEL_WIDTH, Math.min(panel.width || DEFAULT_PANEL_WIDTH, maxPanelWidth(), available));
   const height = Math.max(PANEL_MIN_HEIGHT, ch - PANEL_HEADER_HEIGHT);
   return { x: Math.round(x), y: PANEL_HEADER_HEIGHT, width: Math.round(width), height: Math.round(height) };
 }
@@ -209,7 +214,7 @@ function syncPanelResizer() {
 }
 
 function applyPanelWidth(value) {
-  const width = Math.max(MIN_PANEL_WIDTH, Math.min(MAX_PANEL_WIDTH, Math.round(Number(value) || DEFAULT_PANEL_WIDTH)));
+  const width = Math.max(MIN_PANEL_WIDTH, Math.min(maxPanelWidth(), Math.round(Number(value) || DEFAULT_PANEL_WIDTH)));
   for (const panel of panels.values()) panel.width = width;
   for (const panel of panels.values()) if (panel.visible) setPanelBounds(panel);
   if (!resizingExternalPanel) syncPanelResizer();
