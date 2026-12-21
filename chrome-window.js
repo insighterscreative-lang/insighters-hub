@@ -179,7 +179,10 @@ function hideFromSwitcher(hwnd) {
   try {
     const ex = toNumber(api.GetWindowLongPtrW(hwnd, GWL_EXSTYLE));
     const want = (ex & ~WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW;
-    if (want !== ex) api.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, want);
+    if (want === ex) return;
+    api.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, want);
+    // Windows aplica el cambio de tipo de ventana recién al recalcular el marco.
+    api.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0001 | 0x0002 | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | 0x0020);
   } catch (_) {}
 }
 
@@ -205,6 +208,7 @@ function measureInsets(hwnd) {
 
 // Ubica la ventana para que su contenido ocupe exactamente rect (pixeles reales) y recorta la barra de título.
 function place(state, rect, captionPx, show) {
+  if (!state.nudging) { state.lastRect = rect; state.lastCaption = captionPx; }
   const { hwnd } = state;
   if (!isAlive(hwnd)) return false;
   const ins = state.insets || { l: 0, t: 0, r: 0, b: 0 };
@@ -236,7 +240,6 @@ function applyRegion(state) {
 
 // Chrome quita el recorte cuando reacomoda su ventana; si pasa, se vuelve a aplicar.
 function ensureRegion(state) {
-  if (api && state && state.hwnd) hideFromSwitcher(state.hwnd);
   if (!api || state.parked || !state.clip || !isAlive(state.hwnd) || !api.IsWindowVisible(state.hwnd)) return;
   const probe = api.CreateRectRgn(0, 0, 0, 0);
   const kind = api.GetWindowRgn(state.hwnd, probe);
@@ -249,6 +252,18 @@ function show(state, rect, captionPx, focus) {
   if (!place(state, rect, captionPx, true)) return false;
   if (!api.IsWindowVisible(state.hwnd)) api.ShowWindow(state.hwnd, SW_SHOWNOACTIVATE);
   if (focus) api.SetForegroundWindow(state.hwnd);
+  // La primera vez, un empujón de 1 px obliga a Chrome a redibujarse para que no quede en negro.
+  if (!state.nudged) {
+    state.nudged = true;
+    setTimeout(() => {
+      if (!isAlive(state.hwnd) || state.parked) return;
+      const r = state.lastRect || rect, c = state.lastCaption != null ? state.lastCaption : captionPx;
+      state.nudging = true;
+      place(state, { ...r, width: r.width - 1 }, c, false);
+      state.nudging = false;
+      place(state, r, c, false);
+    }, 500);
+  }
   return true;
 }
 
