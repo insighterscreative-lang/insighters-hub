@@ -8,31 +8,60 @@ function adsWatch() {
   if (window === window.top || window.parent !== window.top) return;
   window.__hubAds = 1;
   const post = d => { try { window.top.postMessage(d, '*'); } catch (e) {} };
+  const log = m => post({ __hubLog: true, msg: 'ads ' + m });
   const KEY = 'hub_ads_seen';
   let seen = {};
   try { seen = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) {}
-  let lastInput = Date.now();
+  let lastInput = Date.now(), lastCount = null, lastRead = 0;
   ['pointerdown', 'keydown', 'wheel'].forEach(ev => addEventListener(ev, () => { lastInput = Date.now(); }, { passive: true, capture: true }));
+  const clean = t => String(t || '').replace(/\s+/g, ' ').trim();
   const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+  // La lista de alertas solo existe dentro de la campanita: se abre invisible, se lee y se cierra.
+  function readBell() {
+    const b = document.getElementById('btnBell'), m = document.getElementById('tPop');
+    if (!b || !m) return null;
+    const parse = () => [...m.querySelectorAll('.al-it')].map(el => {
+      const k = (el.querySelector('[data-k]') || {}).dataset ? el.querySelector('[data-k]').dataset.k : '';
+      const span = el.querySelector('.al-go span');
+      const name = clean(span && span.querySelector('b') ? span.querySelector('b').textContent : '');
+      const sub = clean(span && span.querySelector('small') ? span.querySelector('small').textContent : '');
+      let text = clean(span ? span.textContent : '');
+      if (name && text.startsWith(name)) text = clean(text.slice(name.length));
+      if (sub && text.endsWith(sub)) text = clean(text.slice(0, -sub.length));
+      return { k, name, text, sub };
+    }).filter(a => a.k);
+    if (!m.hidden) return m.dataset.for === 'bell' ? parse() : null;
+    const st = document.createElement('style');
+    st.textContent = '#tPop{visibility:hidden !important}';
+    document.head.appendChild(st);
+    let out = null;
+    try { b.click(); out = parse(); } catch (e) { log('error al leer: ' + e.message); }
+    try { if (!m.hidden && m.dataset.for === 'bell') b.click(); } catch (e) {}
+    setTimeout(() => st.remove(), 50);
+    return out;
+  }
   function scan() {
-    let L;
-    try { L = ALERTS; } catch (e) { if (!window.__hubAdsErr) { window.__hubAdsErr = 1; post({ __hubLog: true, msg: 'ads sin acceso a ALERTS: ' + e.message }); } return; }
-    if (!Array.isArray(L)) return;
+    const n = document.querySelector('#btnBell .bell-n');
+    if (!n) return;
+    const count = n.hidden ? 0 : n.textContent;
+    if (!count) { lastCount = 0; return; }
+    if (count === lastCount && Date.now() - lastRead < 300000) return;
+    const L = readBell();
+    if (!L) return;
+    lastCount = count; lastRead = Date.now();
     const now = Date.now(), keep = {};
-    let changed = false;
+    let nuevas = 0;
     for (const a of L) {
-      if (!a || !a.k) continue;
       keep[a.k] = 1;
       if (seen[a.k]) continue;
-      seen[a.k] = now; changed = true;
-      const acc = a.acc && a.acc.name ? String(a.acc.name) : '';
-      post({ __hubNotify: true, keep: true, title: String(a.name || acc || 'Alerta de anuncios'), body: cap(String(a.text || '')) + (a.name && acc ? ' · ' + acc : '') });
+      seen[a.k] = now; nuevas++;
+      post({ __hubNotify: true, keep: true, title: a.name || 'Alerta de anuncios', body: cap(a.text) + (a.sub ? ' · ' + a.sub : '') });
     }
-    for (const k in seen) if (!keep[k] && now - seen[k] > 3 * 864e5) { delete seen[k]; changed = true; }
-    if (changed) try { localStorage.setItem(KEY, JSON.stringify(seen)); } catch (e) {}
-    if (Date.now() - (window.__hubAdsLog || 0) > 600000 || changed) { window.__hubAdsLog = Date.now(); post({ __hubLog: true, msg: 'ads scan alertas=' + L.length + ' nuevas=' + (changed ? 'si' : 'no') }); }
+    for (const k in seen) if (!keep[k] && now - seen[k] > 3 * 864e5) delete seen[k];
+    try { localStorage.setItem(KEY, JSON.stringify(seen)); } catch (e) {}
+    log('campanita alertas=' + L.length + ' nuevas=' + nuevas);
   }
-  setTimeout(scan, 5000);
+  setTimeout(scan, 6000);
   setInterval(scan, 15000);
   setInterval(() => {
     if (document.hasFocus() || Date.now() - lastInput < 120000) return;
@@ -140,15 +169,19 @@ function osWatch() {
   window.__hubOs = 1;
   const T = hubTools('os');
   const known = {};
+  let warned = false, started = false;
   setInterval(() => {
     let L;
-    try { L = RESULTADOS; } catch (e) { return; }
+    try { L = RESULTADOS; } catch (e) { if (!warned) { warned = true; T.log('sin acceso a las ordenes: ' + e.message); } return; }
+    if (!started) { started = true; T.log('vigilando ordenes=' + (Array.isArray(L) ? L.length : 'no')); }
     if (!Array.isArray(L)) return;
     for (const it of L) {
       if (!it || !it.id) continue;
       const was = known[it.id];
       known[it.id] = it.estado;
+      if (was === undefined && it.estado === 'proc') T.log('orden nueva en proceso');
       if (was === undefined || was === it.estado || was !== 'proc') continue;
+      T.log('orden paso a ' + it.estado);
       const what = String(it.tema || it.scopeNom || 'Orden').slice(0, 80);
       if (it.estado === 'ok') T.notify('El equipo terminó una orden', what + ' · lista para revisar');
       else if (it.estado === 'error') T.notify('Una orden del equipo falló', what);
