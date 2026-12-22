@@ -316,7 +316,8 @@ const OUT_BADGE='<i class="obd"><svg width="9" height="9" viewBox="0 0 24 24" fi
 
 const S={main:null,split:null,ratio:.5,floats:[],geo:{},zs:{},z:10,loaded:new Set(),recent:[],mode:'sidebar'};
 const KEEP_ALIVE=3;
-const ALWAYS_LOADED=['nodo','ads'];
+// Se mantienen cargadas de fondo para poder avisar en la burbuja.
+const ALWAYS_LOADED=['nodo','ads','koin','social','os'];
 try{const m=localStorage.getItem('hub_mode');if(m==='dock'||m==='sidebar')S.mode=m;}catch(e){}
 
 const stage=$('#stage'),home=$('#home'),divd=$('#divd'),cover=$('#cover'),cm=$('#cm'),cfg=$('#cfg'),dock=$('#dock'),hot=$('#hot'),extSide=$('#extSide');
@@ -983,18 +984,19 @@ function appOfSource(src){
 }
 function appInFocus(id){return document.hasFocus()&&!document.hidden&&roleOf(id)!=='off';}
 const TITLE_COUNTS={};
-function hubNotify(id,title,body){
+function hubNotify(id,title,body,keep){
   if(!window.electronAPI?.notify||!id||!title)return;
-  if(appInFocus(id))return;
+  if(!keep&&appInFocus(id))return;
   window.electronAPI.notify({app:id,title:String(title),body:String(body||'')});
 }
 addEventListener('message',e=>{
   const d=e.data;if(!d||typeof d!=='object')return;
-  if(!d.__hubNotify&&!d.__hubTitle&&d.type!=='insighters-notify')return;
+  if(!d.__hubNotify&&!d.__hubTitle&&!d.__hubLog&&d.type!=='insighters-notify')return;
   const id=appOfSource(e.source);if(!id)return;
+  if(d.__hubLog){window.electronAPI?.hubLog?.(id+': '+String(d.msg||'').slice(0,300));return;}
   const fromNotifier=!!(NOTIFIERS[id]&&isFromFrame(e.source,NOTIFIERS[id]));
   if(NOTIFIERS[id]&&!fromNotifier)return;
-  if(d.__hubNotify||d.type==='insighters-notify'){hubNotify(id,d.title,d.body);return;}
+  if(d.__hubNotify||d.type==='insighters-notify'){hubNotify(id,d.title,d.body,!!d.keep);return;}
   const m=String(d.title||'').match(/^\s*[\(\[](\d+)\+?[\)\]]/);
   const n=m?parseInt(m[1],10):0;
   const prev=TITLE_COUNTS[id]||0;

@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onHeaderState: (callback) => ipcRenderer.on('header-state', (_event, state) => callback(state)),
   sendApps: (meta) => ipcRenderer.send('hub-apps', meta),
   notify: (payload) => ipcRenderer.send('hub-notify', payload),
+  hubLog: (msg) => ipcRenderer.send('hub-log', msg),
   onOpenApp: (callback) => ipcRenderer.on('open-app', (_event, id) => callback(id)),
   getHubSettings: () => ipcRenderer.invoke('hub-settings'),
   setHubSetting: (key, value) => ipcRenderer.invoke('set-hub-setting', key, value),

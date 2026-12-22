@@ -673,6 +673,7 @@ function applyAutostart() {
   app.setLoginItemSettings({ openAtLogin: bubble.getSettings().autostart, path: process.execPath, args: ['--hidden'] });
 }
 
+ipcMain.on('hub-log', (_e, msg) => hubLog('app', String(msg || '').slice(0, 300)));
 ipcMain.on('hub-apps', (_e, meta) => { lastApps = meta || {}; bubble.setApps(lastApps); });
 ipcMain.on('hub-notify', (_e, n) => bubble.add(n));
 let lastApps = {};
